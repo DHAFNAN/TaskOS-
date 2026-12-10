@@ -8,6 +8,7 @@ import androidx.room.Update
 import com.example.data.local.entity.MeasurementUnitEntity
 import com.example.data.local.entity.TaskCompletionEntity
 import com.example.data.local.entity.TaskOccurrenceEntity
+import com.example.data.local.entity.TaskProgressLogEntity
 import com.example.data.local.entity.TaskTemplateEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -115,4 +116,18 @@ interface TaskDao {
 
     @Query("SELECT * FROM task_completions ORDER BY completedAt DESC")
     fun observeAllCompletions(): Flow<List<TaskCompletionEntity>>
+
+    // --- Task Progress Logs ---
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertProgressLog(log: TaskProgressLogEntity)
+
+    @Query("SELECT * FROM task_progress_logs WHERE occurrenceId = :occurrenceId ORDER BY loggedAt ASC")
+    fun observeProgressLogsForOccurrence(occurrenceId: String): Flow<List<TaskProgressLogEntity>>
+
+    @Query("SELECT * FROM task_progress_logs WHERE occurrenceId = :occurrenceId ORDER BY loggedAt ASC")
+    suspend fun getProgressLogsForOccurrence(occurrenceId: String): List<TaskProgressLogEntity>
+
+    @Query("DELETE FROM task_completions WHERE occurrenceId = :occurrenceId")
+    suspend fun deleteCompletionForOccurrence(occurrenceId: String): Int
 }

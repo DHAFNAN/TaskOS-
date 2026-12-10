@@ -102,6 +102,14 @@ data class TaskCompletion(
     val createdAt: Long,
 ) : DomainModel
 
+data class TaskProgressLog(
+    val id: String,
+    val occurrenceId: String,
+    val measurementValue: Double,
+    val loggedAt: Long,
+    val createdAt: Long,
+) : DomainModel
+
 data class PointTransaction(
     val id: String,
     val localProfileId: String = DEFAULT_LOCAL_PROFILE_ID,

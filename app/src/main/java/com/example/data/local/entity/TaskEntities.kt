@@ -168,3 +168,26 @@ data class TaskCompletionEntity(
     val completionSource: CompletionSource,
     val createdAt: Long,
 )
+
+@Entity(
+    tableName = "task_progress_logs",
+    foreignKeys = [
+        ForeignKey(
+            entity = TaskOccurrenceEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["occurrenceId"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+    ],
+    indices = [
+        Index(value = ["occurrenceId"]),
+        Index(value = ["loggedAt"]),
+    ],
+)
+data class TaskProgressLogEntity(
+    @PrimaryKey val id: String,
+    val occurrenceId: String,
+    val measurementValue: Double,
+    val loggedAt: Long,
+    val createdAt: Long,
+)

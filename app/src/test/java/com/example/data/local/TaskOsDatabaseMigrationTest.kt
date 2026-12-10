@@ -58,7 +58,7 @@ class TaskOsDatabaseMigrationTest {
         expectedTables.forEach { expected ->
             assertTrue("Expected table $expected to exist", tables.contains(expected))
         }
-        assertEquals(1, TaskOsDatabaseMigrations.ALL_MIGRATIONS.size)
+        assertEquals(2, TaskOsDatabaseMigrations.ALL_MIGRATIONS.size)
         db.close()
     }
 
@@ -118,7 +118,7 @@ class TaskOsDatabaseMigrationTest {
             .build()
 
         val writableDb = migratedDb.openHelper.writableDatabase
-        assertEquals(2, writableDb.version)
+        assertEquals(DatabaseContract.CURRENT_SCHEMA_VERSION, writableDb.version)
 
         val category = migratedDb.categoryDao().getCategoryById("cat_1")
         assertNotNull(category)
@@ -143,6 +143,48 @@ class TaskOsDatabaseMigrationTest {
         val updatedEntity = migratedDb.taskDao().getTemplateById("tpl_v1")
         assertNotNull(updatedEntity?.customReminderPreferences)
         assertEquals(10, updatedEntity?.customReminderPreferences?.defaultStartReminderMinutesBefore)
+
+        migratedDb.close()
+        File(dbFile.path).delete()
+    }
+
+    @Test
+    fun `real Room MIGRATION_2_3 upgrades v2 database and creates task_progress_logs`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_v2_to_v3_verification.db"
+        val dbFile = context.getDatabasePath(dbName)
+        if (dbFile.exists()) dbFile.delete()
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(2) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        createV1Schema(db)
+                        db.execSQL("ALTER TABLE task_templates ADD COLUMN customReminderPreferences TEXT DEFAULT NULL")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        helper.writableDatabase.version = 2
+        helper.close()
+
+        val migratedDb = Room.databaseBuilder(context, TaskOsDatabase::class.java, dbName)
+            .addMigrations(*TaskOsDatabaseMigrations.ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+
+        val writableDb = migratedDb.openHelper.writableDatabase
+        assertEquals(3, writableDb.version)
+
+        val tables = mutableSetOf<String>()
+        writableDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name='task_progress_logs'").use { cursor ->
+            while (cursor.moveToNext()) {
+                tables.add(cursor.getString(0))
+            }
+        }
+        assertTrue(tables.contains("task_progress_logs"))
 
         migratedDb.close()
         File(dbFile.path).delete()

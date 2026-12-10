@@ -24,6 +24,7 @@ import com.example.data.local.entity.SectionEntity
 import com.example.data.local.entity.StreakRecordEntity
 import com.example.data.local.entity.TaskCompletionEntity
 import com.example.data.local.entity.TaskOccurrenceEntity
+import com.example.data.local.entity.TaskProgressLogEntity
 import com.example.data.local.entity.TaskTemplateEntity
 import com.example.data.local.entity.UserSettingsEntity
 
@@ -36,6 +37,7 @@ import com.example.data.local.entity.UserSettingsEntity
         TaskTemplateEntity::class,
         TaskOccurrenceEntity::class,
         TaskCompletionEntity::class,
+        TaskProgressLogEntity::class,
         PointTransactionEntity::class,
         UserSettingsEntity::class,
         StreakRecordEntity::class,

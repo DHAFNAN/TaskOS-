@@ -102,6 +102,21 @@ interface TaskRepository : TaskOsRepository {
         completion: TaskCompletion,
         pointTransaction: PointTransaction?,
     )
+    suspend fun recordProgressAndExecutionAtomic(
+        occurrence: TaskOccurrence,
+        progressLog: com.example.domain.models.TaskProgressLog,
+        completion: TaskCompletion?,
+    )
+    suspend fun undoCompletionAtomic(
+        occurrence: TaskOccurrence,
+        occurrenceId: String,
+    )
+    suspend fun applyCarryOverPlan(
+        toUpdate: List<TaskOccurrence>,
+        toInsert: List<TaskOccurrence>,
+    )
+    fun observeProgressLogsForOccurrence(occurrenceId: String): Flow<List<com.example.domain.models.TaskProgressLog>>
+    suspend fun getProgressLogsForOccurrence(occurrenceId: String): List<com.example.domain.models.TaskProgressLog>
 }
 
 interface LedgerRepository : TaskOsRepository {

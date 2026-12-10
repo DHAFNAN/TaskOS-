@@ -11,6 +11,7 @@ import com.example.data.local.entity.SectionEntity
 import com.example.data.local.entity.StreakRecordEntity
 import com.example.data.local.entity.TaskCompletionEntity
 import com.example.data.local.entity.TaskOccurrenceEntity
+import com.example.data.local.entity.TaskProgressLogEntity
 import com.example.data.local.entity.TaskTemplateEntity
 import com.example.data.local.entity.UserSettingsEntity
 import com.example.domain.models.Achievement
@@ -24,6 +25,7 @@ import com.example.domain.models.Section
 import com.example.domain.models.StreakRecord
 import com.example.domain.models.TaskCompletion
 import com.example.domain.models.TaskOccurrence
+import com.example.domain.models.TaskProgressLog
 import com.example.domain.models.TaskTemplate
 import com.example.domain.models.UserSettings
 
@@ -221,6 +223,22 @@ fun TaskCompletion.toEntity(): TaskCompletionEntity = TaskCompletionEntity(
     completedAt = completedAt,
     measurementValue = measurementValue,
     completionSource = completionSource,
+    createdAt = createdAt,
+)
+
+fun TaskProgressLogEntity.toDomain(): TaskProgressLog = TaskProgressLog(
+    id = id,
+    occurrenceId = occurrenceId,
+    measurementValue = measurementValue,
+    loggedAt = loggedAt,
+    createdAt = createdAt,
+)
+
+fun TaskProgressLog.toEntity(): TaskProgressLogEntity = TaskProgressLogEntity(
+    id = id,
+    occurrenceId = occurrenceId,
+    measurementValue = measurementValue,
+    loggedAt = loggedAt,
     createdAt = createdAt,
 )
 

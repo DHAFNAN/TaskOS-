@@ -14,6 +14,7 @@ import com.example.domain.models.MeasurementUnit
 import com.example.domain.models.PointTransaction
 import com.example.domain.models.TaskCompletion
 import com.example.domain.models.TaskOccurrence
+import com.example.domain.models.TaskProgressLog
 import com.example.domain.models.TaskTemplate
 import com.example.domain.repository.TaskRepository
 import kotlinx.coroutines.flow.Flow
@@ -229,4 +230,51 @@ class LocalTaskRepository(
             }
         }
     }
+
+    override suspend fun recordProgressAndExecutionAtomic(
+        occurrence: TaskOccurrence,
+        progressLog: TaskProgressLog,
+        completion: TaskCompletion?,
+    ) = withContext(dispatchers.io) {
+        database.withTransaction {
+            taskDao.updateOccurrence(occurrence.toEntity())
+            taskDao.insertProgressLog(progressLog.toEntity())
+            if (completion != null) {
+                taskDao.insertCompletion(completion.toEntity())
+            }
+        }
+    }
+
+    override suspend fun undoCompletionAtomic(
+        occurrence: TaskOccurrence,
+        occurrenceId: String,
+    ) = withContext(dispatchers.io) {
+        database.withTransaction {
+            taskDao.updateOccurrence(occurrence.toEntity())
+            taskDao.deleteCompletionForOccurrence(occurrenceId)
+            Unit
+        }
+    }
+
+    override suspend fun applyCarryOverPlan(
+        toUpdate: List<TaskOccurrence>,
+        toInsert: List<TaskOccurrence>,
+    ) = withContext(dispatchers.io) {
+        database.withTransaction {
+            if (toUpdate.isNotEmpty()) {
+                taskDao.updateOccurrences(toUpdate.map { it.toEntity() })
+            }
+            if (toInsert.isNotEmpty()) {
+                taskDao.insertOccurrencesIgnore(toInsert.map { it.toEntity() })
+            }
+        }
+    }
+
+    override fun observeProgressLogsForOccurrence(occurrenceId: String): Flow<List<TaskProgressLog>> =
+        taskDao.observeProgressLogsForOccurrence(occurrenceId).map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getProgressLogsForOccurrence(occurrenceId: String): List<TaskProgressLog> =
+        withContext(dispatchers.io) {
+            taskDao.getProgressLogsForOccurrence(occurrenceId).map { it.toDomain() }
+        }
 }
