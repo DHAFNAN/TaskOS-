@@ -19,13 +19,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,9 +65,14 @@ import com.example.core.theme.recurrenceLabel
 import com.example.domain.models.CarryOverOverride
 import com.example.domain.models.CompletionPolicy
 import com.example.domain.models.MeasurementType
+import com.example.domain.models.MonthlyMissingDayPolicy
 import com.example.domain.models.RecurrenceType
 import com.example.domain.models.TaskPriority
+import com.example.domain.models.YearlyLeapDayPolicy
 import com.example.domain.usecases.TaskValidation
+import java.time.DayOfWeek
+import java.time.Month
+import java.time.format.TextStyle
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -98,6 +106,8 @@ fun TaskEditorScreen(
 
     val draft = uiState.draft
     val errors = uiState.fieldErrors
+    val todayIso = uiState.todayDate.toString()
+    val tomorrowIso = uiState.todayDate.plusDays(1).toString()
 
     Box(
         modifier = modifier
@@ -117,7 +127,7 @@ fun TaskEditorScreen(
             TaskOsSectionHeader(
                 title = "Task Details",
                 subtitle = if (uiState.isEditMode) {
-                    "Editing updates the template only; historical occurrences remain preserved."
+                    "Editing updates future occurrences safely while preserving completed and past records."
                 } else {
                     "Configure title, category, optional section, priority, and schedule."
                 },
@@ -381,70 +391,11 @@ fun TaskEditorScreen(
 
             // Schedule & Time Window
             TaskOsSectionHeader(
-                title = "Schedule & Time Window",
-                subtitle = "Optional time window, timezone, and recurrence preference",
+                title = "Schedule & Recurrence",
+                subtitle = "Configure time window, timezone, recurrence rules, and upcoming preview",
             )
 
             TaskOsSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                if (!uiState.isEditMode) {
-                    val now = System.currentTimeMillis()
-                    val tz = draft.timezoneId.ifBlank { java.util.TimeZone.getDefault().id }
-                    val todayIso = ScheduleDateHelper.todayIsoDate(now, tz)
-                    val tomorrowIso = ScheduleDateHelper.todayIsoDate(now + 86_400_000L, tz)
-
-                    Text(
-                        text = "Initial Scheduled Date (optional)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
-                    ) {
-                        FilterChip(
-                            selected = draft.scheduledDate.isBlank(),
-                            onClick = { viewModel.updateDraft { it.copy(scheduledDate = "") } },
-                            label = { Text("Template Only") },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("task_date_none_chip"),
-                        )
-                        FilterChip(
-                            selected = draft.scheduledDate == todayIso,
-                            onClick = { viewModel.updateDraft { it.copy(scheduledDate = todayIso) } },
-                            label = { Text("Today ($todayIso)") },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("task_date_today_chip"),
-                        )
-                        FilterChip(
-                            selected = draft.scheduledDate == tomorrowIso,
-                            onClick = { viewModel.updateDraft { it.copy(scheduledDate = tomorrowIso) } },
-                            label = { Text("Tomorrow") },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("task_date_tomorrow_chip"),
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
-                    OutlinedTextField(
-                        value = draft.scheduledDate,
-                        onValueChange = { date -> viewModel.updateDraft { it.copy(scheduledDate = date) } },
-                        label = { Text("Scheduled Date (YYYY-MM-DD, optional)") },
-                        isError = errors[TaskValidation.FIELD_DATE] != null,
-                        supportingText = errors[TaskValidation.FIELD_DATE]?.let { err ->
-                            { Text(text = err, modifier = Modifier.testTag("task_date_error")) }
-                        },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("task_date_input"),
-                    )
-                    Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
@@ -494,6 +445,7 @@ fun TaskEditorScreen(
                         shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.testTag("task_overnight_banner"),
                     ) {
                         Row(
                             modifier = Modifier
@@ -520,6 +472,10 @@ fun TaskEditorScreen(
                     value = draft.timezoneId,
                     onValueChange = { tz -> viewModel.updateDraft { it.copy(timezoneId = tz) } },
                     label = { Text("Timezone ID") },
+                    isError = errors[TaskValidation.FIELD_TIMEZONE] != null,
+                    supportingText = errors[TaskValidation.FIELD_TIMEZONE]?.let { err ->
+                        { Text(text = err, modifier = Modifier.testTag("task_timezone_error")) }
+                    },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -527,11 +483,22 @@ fun TaskEditorScreen(
                 )
 
                 Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
-                Text(
-                    text = "Recurrence Preference (stored for Milestone 3)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Repeat,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "Recurrence Pattern",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
@@ -540,12 +507,446 @@ fun TaskEditorScreen(
                     RecurrenceType.entries.forEach { rec ->
                         FilterChip(
                             selected = draft.recurrenceType == rec,
-                            onClick = { viewModel.updateDraft { it.copy(recurrenceType = rec) } },
+                            onClick = { viewModel.selectRecurrenceType(rec) },
                             label = { Text(recurrenceLabel(rec)) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("task_recurrence_${rec.name.lowercase()}"),
                         )
+                    }
+                }
+
+                if (draft.recurrenceType == RecurrenceType.NONE) {
+                    if (!uiState.isEditMode) {
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                        Text(
+                            text = "Initial Scheduled Date (optional)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        ) {
+                            FilterChip(
+                                selected = draft.scheduledDate.isBlank(),
+                                onClick = { viewModel.updateDraft { it.copy(scheduledDate = "") } },
+                                label = { Text("Template Only") },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("task_date_none_chip"),
+                            )
+                            FilterChip(
+                                selected = draft.scheduledDate == todayIso,
+                                onClick = { viewModel.updateDraft { it.copy(scheduledDate = todayIso) } },
+                                label = { Text("Today ($todayIso)") },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("task_date_today_chip"),
+                            )
+                            FilterChip(
+                                selected = draft.scheduledDate == tomorrowIso,
+                                onClick = { viewModel.updateDraft { it.copy(scheduledDate = tomorrowIso) } },
+                                label = { Text("Tomorrow") },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("task_date_tomorrow_chip"),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
+                        OutlinedTextField(
+                            value = draft.scheduledDate,
+                            onValueChange = { date -> viewModel.updateDraft { it.copy(scheduledDate = date) } },
+                            label = { Text("Scheduled Date (YYYY-MM-DD, optional)") },
+                            isError = errors[TaskValidation.FIELD_DATE] != null,
+                            supportingText = errors[TaskValidation.FIELD_DATE]?.let { err ->
+                                { Text(text = err, modifier = Modifier.testTag("task_date_error")) }
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("task_date_input"),
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+
+                    // Interval & Start Date
+                    val intervalUnit = when (draft.recurrenceType) {
+                        RecurrenceType.DAILY -> "day(s)"
+                        RecurrenceType.WEEKLY -> "week(s)"
+                        RecurrenceType.MONTHLY -> "month(s)"
+                        RecurrenceType.YEARLY -> "year(s)"
+                        RecurrenceType.NONE -> ""
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                    ) {
+                        OutlinedTextField(
+                            value = draft.recurrenceIntervalInput,
+                            onValueChange = { value ->
+                                viewModel.updateDraft { it.copy(recurrenceIntervalInput = value) }
+                            },
+                            label = { Text("Every N $intervalUnit") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = errors[TaskValidation.FIELD_RECURRENCE_INTERVAL] != null,
+                            supportingText = errors[TaskValidation.FIELD_RECURRENCE_INTERVAL]?.let { err ->
+                                { Text(text = err, modifier = Modifier.testTag("task_recurrence_interval_error")) }
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("task_recurrence_interval_input"),
+                        )
+
+                        OutlinedTextField(
+                            value = draft.recurrenceStartDate,
+                            onValueChange = { date ->
+                                viewModel.updateDraft { it.copy(recurrenceStartDate = date) }
+                            },
+                            label = { Text("Start Date") },
+                            placeholder = { Text(todayIso) },
+                            isError = errors[TaskValidation.FIELD_RECURRENCE_START_DATE] != null,
+                            supportingText = errors[TaskValidation.FIELD_RECURRENCE_START_DATE]?.let { err ->
+                                { Text(text = err, modifier = Modifier.testTag("task_recurrence_start_date_error")) }
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .testTag("task_recurrence_start_date_input"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                    ) {
+                        FilterChip(
+                            selected = draft.recurrenceStartDate == todayIso,
+                            onClick = { viewModel.updateDraft { it.copy(recurrenceStartDate = todayIso) } },
+                            label = { Text("Start Today") },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("task_recurrence_start_today_chip"),
+                        )
+                        FilterChip(
+                            selected = draft.recurrenceStartDate == tomorrowIso,
+                            onClick = { viewModel.updateDraft { it.copy(recurrenceStartDate = tomorrowIso) } },
+                            label = { Text("Start Tomorrow") },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("task_recurrence_start_tomorrow_chip"),
+                        )
+                    }
+
+                    // WEEKLY: Day of week selector
+                    if (draft.recurrenceType == RecurrenceType.WEEKLY) {
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                        Text(
+                            text = "Repeat On Weekdays *",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        ) {
+                            DayOfWeek.entries.forEach { day ->
+                                val iso = day.value
+                                FilterChip(
+                                    selected = iso in draft.recurrenceDaysOfWeek,
+                                    onClick = { viewModel.toggleWeekday(iso) },
+                                    label = {
+                                        Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("task_weekday_$iso"),
+                                )
+                            }
+                        }
+                        errors[TaskValidation.FIELD_RECURRENCE_DAYS]?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .testTag("task_recurrence_days_error"),
+                            )
+                        }
+                    }
+
+                    // MONTHLY: Specific day vs Last day of month + missing-day policy
+                    if (draft.recurrenceType == RecurrenceType.MONTHLY) {
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Last day of every month",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Switch(
+                                checked = draft.recurrenceLastDayOfMonth,
+                                onCheckedChange = { isLast ->
+                                    viewModel.updateDraft { it.copy(recurrenceLastDayOfMonth = isLast) }
+                                },
+                                modifier = Modifier.testTag("task_monthly_last_day_switch"),
+                            )
+                        }
+
+                        if (!draft.recurrenceLastDayOfMonth) {
+                            Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
+                            OutlinedTextField(
+                                value = draft.recurrenceDayOfMonthInput,
+                                onValueChange = { value ->
+                                    viewModel.updateDraft { it.copy(recurrenceDayOfMonthInput = value) }
+                                },
+                                label = { Text("Day of Month (1–31)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                isError = errors[TaskValidation.FIELD_RECURRENCE_DAY_OF_MONTH] != null,
+                                supportingText = errors[TaskValidation.FIELD_RECURRENCE_DAY_OF_MONTH]?.let { err ->
+                                    { Text(text = err, modifier = Modifier.testTag("task_monthly_day_error")) }
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("task_monthly_day_input"),
+                            )
+
+                            Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
+                            Text(
+                                text = "If month has fewer days (e.g., Feb / Apr 31):",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                            ) {
+                                MonthlyMissingDayPolicy.entries.forEach { policy ->
+                                    val label = when (policy) {
+                                        MonthlyMissingDayPolicy.CLAMP_TO_LAST_DAY -> "Use month end"
+                                        MonthlyMissingDayPolicy.SKIP_MONTH -> "Skip month"
+                                    }
+                                    FilterChip(
+                                        selected = draft.monthlyMissingDayPolicy == policy,
+                                        onClick = {
+                                            viewModel.updateDraft { it.copy(monthlyMissingDayPolicy = policy) }
+                                        },
+                                        label = { Text(label) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("task_monthly_policy_${policy.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // YEARLY: Month + Day + Feb 29 policy
+                    if (draft.recurrenceType == RecurrenceType.YEARLY) {
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                        Text(
+                            text = "Month of Year",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        ) {
+                            Month.entries.forEach { month ->
+                                FilterChip(
+                                    selected = draft.recurrenceMonthOfYear == month.value,
+                                    onClick = {
+                                        viewModel.updateDraft { it.copy(recurrenceMonthOfYear = month.value) }
+                                    },
+                                    label = {
+                                        Text(month.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("task_yearly_month_${month.value}"),
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
+                        OutlinedTextField(
+                            value = draft.recurrenceDayOfMonthInput,
+                            onValueChange = { value ->
+                                viewModel.updateDraft { it.copy(recurrenceDayOfMonthInput = value) }
+                            },
+                            label = { Text("Day of Month") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = errors[TaskValidation.FIELD_RECURRENCE_DAY_OF_MONTH] != null,
+                            supportingText = errors[TaskValidation.FIELD_RECURRENCE_DAY_OF_MONTH]?.let { err ->
+                                { Text(text = err, modifier = Modifier.testTag("task_yearly_day_error")) }
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("task_yearly_day_input"),
+                        )
+
+                        if (draft.recurrenceMonthOfYear == 2 &&
+                            draft.recurrenceDayOfMonthInput.trim().toIntOrNull() == 29
+                        ) {
+                            Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
+                            Text(
+                                text = "Feb 29 in Non-Leap Years",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                            ) {
+                                YearlyLeapDayPolicy.entries.forEach { policy ->
+                                    val label = when (policy) {
+                                        YearlyLeapDayPolicy.FEBRUARY_28 -> "Feb 28"
+                                        YearlyLeapDayPolicy.MARCH_1 -> "Mar 1"
+                                        YearlyLeapDayPolicy.SKIP_YEAR -> "Skip non-leap years"
+                                    }
+                                    FilterChip(
+                                        selected = draft.yearlyLeapDayPolicy == policy,
+                                        onClick = {
+                                            viewModel.updateDraft { it.copy(yearlyLeapDayPolicy = policy) }
+                                        },
+                                        label = { Text(label) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("task_yearly_leap_${policy.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Optional End Date & Max Occurrences
+                    Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                    ) {
+                        OutlinedTextField(
+                            value = draft.recurrenceEndDate,
+                            onValueChange = { date ->
+                                viewModel.updateDraft { it.copy(recurrenceEndDate = date) }
+                            },
+                            label = { Text("End Date (optional)") },
+                            placeholder = { Text("YYYY-MM-DD") },
+                            isError = errors[TaskValidation.FIELD_RECURRENCE_END_DATE] != null,
+                            supportingText = errors[TaskValidation.FIELD_RECURRENCE_END_DATE]?.let { err ->
+                                { Text(text = err, modifier = Modifier.testTag("task_recurrence_end_date_error")) }
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .testTag("task_recurrence_end_date_input"),
+                        )
+                        OutlinedTextField(
+                            value = draft.recurrenceMaxOccurrencesInput,
+                            onValueChange = { value ->
+                                viewModel.updateDraft { it.copy(recurrenceMaxOccurrencesInput = value) }
+                            },
+                            label = { Text("Max Count") },
+                            placeholder = { Text("Optional") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = errors[TaskValidation.FIELD_RECURRENCE_MAX_OCCURRENCES] != null,
+                            supportingText = errors[TaskValidation.FIELD_RECURRENCE_MAX_OCCURRENCES]?.let { err ->
+                                { Text(text = err, modifier = Modifier.testTag("task_recurrence_max_error")) }
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("task_recurrence_max_occurrences_input"),
+                        )
+                    }
+
+                    // Live Upcoming Occurrences Preview (computed by RecurrenceEngine)
+                    Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("task_recurrence_preview_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(TaskOsSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Upcoming Occurrences Preview",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+
+                            if (uiState.upcomingPreviewDates.isEmpty()) {
+                                Text(
+                                    text = "No upcoming occurrences match the current recurrence configuration.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("task_recurrence_preview_empty"),
+                                )
+                            } else {
+                                val timeSuffix = if (
+                                    draft.scheduledStartTime.isNotBlank() ||
+                                    draft.scheduledEndTime.isNotBlank()
+                                ) {
+                                    buildString {
+                                        append(" · ")
+                                        append(draft.scheduledStartTime.ifBlank { "—" })
+                                        append("–")
+                                        append(draft.scheduledEndTime.ifBlank { "—" })
+                                        if (ScheduleDateHelper.isOvernightWindow(
+                                                draft.scheduledStartTime,
+                                                draft.scheduledEndTime,
+                                            )
+                                        ) {
+                                            append(" (+1d)")
+                                        }
+                                    }
+                                } else {
+                                    ""
+                                }
+                                uiState.upcomingPreviewDates.forEachIndexed { index, date ->
+                                    Text(
+                                        text = "${index + 1}. ${ScheduleDateHelper.formatPreviewDate(date)} (${date})$timeSuffix",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.testTag("task_recurrence_preview_item_$index"),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

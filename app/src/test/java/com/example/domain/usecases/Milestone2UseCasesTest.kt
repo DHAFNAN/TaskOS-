@@ -180,14 +180,14 @@ class Milestone2UseCasesTest {
         assertTrue(qErrors.containsKey(TaskValidation.FIELD_TARGET))
         assertTrue(qErrors.containsKey(TaskValidation.FIELD_UNIT))
 
-        // Create template WITHOUT scheduledDate -> 0 occurrences, 0 completions, 0 points
+        // Create one-time template WITHOUT scheduledDate -> 0 occurrences, 0 completions, 0 points
         val templateOnly = (
             saveTask(
                 TaskDraft(
                     title = "Template Only Task",
                     categoryId = cat.id,
                     priority = TaskPriority.HIGH,
-                    recurrenceType = RecurrenceType.DAILY,
+                    recurrenceType = RecurrenceType.NONE,
                 ),
             ) as DomainResult.Success
             ).data

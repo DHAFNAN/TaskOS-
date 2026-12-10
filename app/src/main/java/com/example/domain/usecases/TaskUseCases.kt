@@ -2,20 +2,24 @@ package com.example.domain.usecases
 
 import com.example.core.common.ScheduleDateHelper
 import com.example.core.common.TimeProvider
+import com.example.domain.engines.DefaultRecurrenceEngine
+import com.example.domain.engines.RecurrenceEngine
 import com.example.domain.models.CarryOverOverride
 import com.example.domain.models.Category
 import com.example.domain.models.CompletionPolicy
 import com.example.domain.models.MeasurementType
+import com.example.domain.models.MonthlyMissingDayPolicy
 import com.example.domain.models.OccurrenceStatus
-import com.example.domain.models.RecurrenceConfiguration
 import com.example.domain.models.RecurrenceType
 import com.example.domain.models.ReminderPreferences
 import com.example.domain.models.ScoringConfiguration
 import com.example.domain.models.TaskOccurrence
 import com.example.domain.models.TaskPriority
 import com.example.domain.models.TaskTemplate
+import com.example.domain.models.YearlyLeapDayPolicy
 import com.example.domain.repository.CategoryRepository
 import com.example.domain.repository.TaskRepository
+import java.time.Month
 import java.util.UUID
 
 data class TaskDraft(
@@ -30,11 +34,21 @@ data class TaskDraft(
     val measurementUnit: String = "",
     val measurementUnitId: String? = null,
     val completionPolicy: CompletionPolicy = CompletionPolicy.STRICT,
-    val scheduledDate: String = "", // Optional YYYY-MM-DD (used on creation to create 1 TaskOccurrence)
+    val scheduledDate: String = "", // Optional YYYY-MM-DD (used for one-time tasks)
     val scheduledStartTime: String = "", // Optional HH:mm
     val scheduledEndTime: String = "", // Optional HH:mm
     val timezoneId: String = "",
     val recurrenceType: RecurrenceType = RecurrenceType.NONE,
+    val recurrenceStartDate: String = "", // Optional YYYY-MM-DD
+    val recurrenceEndDate: String = "", // Optional YYYY-MM-DD
+    val recurrenceIntervalInput: String = "1",
+    val recurrenceDaysOfWeek: Set<Int> = emptySet(), // ISO-8601: 1 (Mon) .. 7 (Sun)
+    val recurrenceDayOfMonthInput: String = "",
+    val recurrenceLastDayOfMonth: Boolean = false,
+    val recurrenceMonthOfYear: Int = 1, // 1..12
+    val monthlyMissingDayPolicy: MonthlyMissingDayPolicy = MonthlyMissingDayPolicy.CLAMP_TO_LAST_DAY,
+    val yearlyLeapDayPolicy: YearlyLeapDayPolicy = YearlyLeapDayPolicy.FEBRUARY_28,
+    val recurrenceMaxOccurrencesInput: String = "",
     val carryOverOverride: CarryOverOverride = CarryOverOverride.INHERIT_GLOBAL,
     val carryOverExpirationHoursInput: String = "",
     val customScoringEnabled: Boolean = false,
@@ -80,6 +94,14 @@ object TaskValidation {
     const val FIELD_DATE = "scheduledDate"
     const val FIELD_START_TIME = "scheduledStartTime"
     const val FIELD_END_TIME = "scheduledEndTime"
+    const val FIELD_TIMEZONE = "timezoneId"
+    const val FIELD_RECURRENCE_INTERVAL = "recurrenceInterval"
+    const val FIELD_RECURRENCE_DAYS = "recurrenceDaysOfWeek"
+    const val FIELD_RECURRENCE_DAY_OF_MONTH = "recurrenceDayOfMonth"
+    const val FIELD_RECURRENCE_MONTH = "recurrenceMonthOfYear"
+    const val FIELD_RECURRENCE_START_DATE = "recurrenceStartDate"
+    const val FIELD_RECURRENCE_END_DATE = "recurrenceEndDate"
+    const val FIELD_RECURRENCE_MAX_OCCURRENCES = "recurrenceMaxOccurrences"
     const val FIELD_CARRY_OVER_HOURS = "carryOverExpirationHours"
     const val FIELD_SCORING = "customScoring"
     const val FIELD_REMINDERS = "customReminders"
@@ -125,6 +147,14 @@ object TaskValidation {
             errors[FIELD_END_TIME] = "End time must use 24-hour HH:mm format."
         }
 
+        if (draft.timezoneId.trim().isNotEmpty() &&
+            !ScheduleDateHelper.isValidTimezoneId(draft.timezoneId)
+        ) {
+            errors[FIELD_TIMEZONE] = "Enter a valid timezone ID (e.g., UTC or America/New_York)."
+        }
+
+        errors.putAll(validateRecurrence(draft))
+
         if (draft.carryOverExpirationHoursInput.trim().isNotEmpty()) {
             val hours = draft.carryOverExpirationHoursInput.trim().toIntOrNull()
             if (hours == null || hours <= 0) {
@@ -152,12 +182,86 @@ object TaskValidation {
 
         return errors
     }
+
+    fun validateRecurrence(draft: TaskDraft): Map<String, String> {
+        if (draft.recurrenceType == RecurrenceType.NONE) return emptyMap()
+        val errors = mutableMapOf<String, String>()
+
+        val interval = draft.recurrenceIntervalInput.trim().toIntOrNull()
+        if (interval == null || interval < 1) {
+            errors[FIELD_RECURRENCE_INTERVAL] = "Interval must be 1 or greater."
+        }
+
+        val startRaw = draft.recurrenceStartDate.trim()
+        val parsedStart = if (startRaw.isNotEmpty()) {
+            ScheduleDateHelper.parseIsoDate(startRaw).also { parsed ->
+                if (parsed == null) {
+                    errors[FIELD_RECURRENCE_START_DATE] = "Start date must use YYYY-MM-DD format."
+                }
+            }
+        } else {
+            draft.scheduledDate.trim().takeIf { it.isNotEmpty() }
+                ?.let(ScheduleDateHelper::parseIsoDate)
+        }
+
+        val endRaw = draft.recurrenceEndDate.trim()
+        if (endRaw.isNotEmpty()) {
+            val parsedEnd = ScheduleDateHelper.parseIsoDate(endRaw)
+            if (parsedEnd == null) {
+                errors[FIELD_RECURRENCE_END_DATE] = "End date must use YYYY-MM-DD format."
+            } else if (parsedStart != null && parsedEnd.isBefore(parsedStart)) {
+                errors[FIELD_RECURRENCE_END_DATE] = "End date cannot be before start date."
+            }
+        }
+
+        val maxOccRaw = draft.recurrenceMaxOccurrencesInput.trim()
+        if (maxOccRaw.isNotEmpty()) {
+            val maxOcc = maxOccRaw.toIntOrNull()
+            if (maxOcc == null || maxOcc < 1) {
+                errors[FIELD_RECURRENCE_MAX_OCCURRENCES] = "Max occurrences must be 1 or greater."
+            }
+        }
+
+        when (draft.recurrenceType) {
+            RecurrenceType.NONE, RecurrenceType.DAILY -> Unit
+            RecurrenceType.WEEKLY -> {
+                if (draft.recurrenceDaysOfWeek.none { it in 1..7 }) {
+                    errors[FIELD_RECURRENCE_DAYS] = "Select at least one weekday."
+                }
+            }
+            RecurrenceType.MONTHLY -> {
+                if (!draft.recurrenceLastDayOfMonth && draft.recurrenceDayOfMonthInput.trim().isNotEmpty()) {
+                    val dom = draft.recurrenceDayOfMonthInput.trim().toIntOrNull()
+                    if (dom == null || dom !in 1..31) {
+                        errors[FIELD_RECURRENCE_DAY_OF_MONTH] = "Day of month must be between 1 and 31."
+                    }
+                }
+            }
+            RecurrenceType.YEARLY -> {
+                val month = draft.recurrenceMonthOfYear
+                if (month !in 1..12) {
+                    errors[FIELD_RECURRENCE_MONTH] = "Month must be between 1 and 12."
+                }
+                if (draft.recurrenceDayOfMonthInput.trim().isNotEmpty()) {
+                    val dom = draft.recurrenceDayOfMonthInput.trim().toIntOrNull()
+                    val maxLen = if (month in 1..12) Month.of(month).maxLength() else 31
+                    if (dom == null || dom !in 1..maxLen) {
+                        errors[FIELD_RECURRENCE_DAY_OF_MONTH] =
+                            "Day must be between 1 and $maxLen for selected month."
+                    }
+                }
+            }
+        }
+
+        return errors
+    }
 }
 
 class SaveTaskUseCase(
     private val taskRepository: TaskRepository,
     private val categoryRepository: CategoryRepository,
     private val timeProvider: TimeProvider,
+    private val recurrenceEngine: RecurrenceEngine = DefaultRecurrenceEngine(),
 ) {
     suspend operator fun invoke(draft: TaskDraft): DomainResult<TaskTemplate> {
         val errors = TaskValidation.validate(draft).toMutableMap()
@@ -213,6 +317,13 @@ class SaveTaskUseCase(
             null
         }
 
+        val recurrenceConfig = PreviewRecurrenceDatesUseCase.buildRecurrenceConfiguration(
+            draft = draft,
+            timezoneId = timezoneId,
+            nowMillis = now,
+        )
+        val todayInTaskZone = ScheduleDateHelper.todayLocalDate(now, timezoneId)
+
         return if (draft.templateId == null) {
             val template = TaskTemplate(
                 id = UUID.randomUUID().toString(),
@@ -230,7 +341,7 @@ class SaveTaskUseCase(
                 scheduledEndTime = endTime,
                 timezoneId = timezoneId,
                 recurrenceType = draft.recurrenceType,
-                recurrenceConfiguration = RecurrenceConfiguration(),
+                recurrenceConfiguration = recurrenceConfig,
                 carryOverOverride = draft.carryOverOverride,
                 carryOverExpirationHours = carryOverHours,
                 customScoringConfiguration = customScoring,
@@ -241,45 +352,38 @@ class SaveTaskUseCase(
                 archivedAt = null,
             )
 
-            // Section 4 rule: Only create ONE TaskOccurrence if a specific task date is provided.
-            // Do not generate recurring occurrences or fake completions, and never award points.
-            val scheduledDate = draft.scheduledDate.trim()
-            val initialOccurrence = if (scheduledDate.isNotEmpty()) {
-                val (startAt, endAt) = ScheduleDateHelper.resolveWindowEpochMillis(
-                    scheduledDate = scheduledDate,
-                    startTime = startTime,
-                    endTime = endTime,
-                    timezoneId = timezoneId,
-                )
-                TaskOccurrence(
-                    id = UUID.randomUUID().toString(),
-                    taskTemplateId = template.id,
-                    categoryId = template.categoryId,
-                    templateTitleSnapshot = template.title,
-                    measurementTypeSnapshot = template.measurementType,
-                    measurementTargetSnapshot = template.measurementTarget,
-                    measurementUnitSnapshot = template.measurementUnit,
-                    completionPolicySnapshot = template.completionPolicy,
-                    scheduledDate = scheduledDate,
-                    scheduledStartAt = startAt,
-                    scheduledEndAt = endAt,
-                    timezoneId = timezoneId,
-                    status = OccurrenceStatus.PENDING,
-                    isCarryOver = false,
-                    createdAt = now,
-                    updatedAt = now,
-                )
+            val initialOccurrences = if (template.recurrenceType == RecurrenceType.NONE) {
+                val parsedSingle = recurrenceConfig.startDate?.let(ScheduleDateHelper::parseIsoDate)
+                if (parsedSingle != null) {
+                    listOf(recurrenceEngine.buildOccurrence(template, parsedSingle, now))
+                } else {
+                    emptyList()
+                }
             } else {
-                null
+                recurrenceEngine.generateOccurrencesForHorizon(
+                    template = template,
+                    fromDate = todayInTaskZone,
+                    horizonDays = RecurrenceEngine.DEFAULT_HORIZON_DAYS,
+                    nowMillis = now,
+                )
             }
 
-            taskRepository.createTemplateWithOptionalOccurrence(template, initialOccurrence)
+            taskRepository.createTemplateWithOccurrences(template, initialOccurrences)
             DomainResult.Success(template)
         } else {
             val existing = taskRepository.getTemplateById(draft.templateId)
                 ?: return DomainResult.ValidationError(
                     mapOf(TaskValidation.FIELD_TITLE to "Task no longer exists."),
                 )
+            val resolvedConfig = if (
+                draft.recurrenceType == RecurrenceType.NONE &&
+                existing.recurrenceType == RecurrenceType.NONE &&
+                recurrenceConfig.startDate == null
+            ) {
+                recurrenceConfig.copy(startDate = existing.recurrenceConfiguration.startDate)
+            } else {
+                recurrenceConfig
+            }
             val updated = existing.copy(
                 categoryId = draft.categoryId,
                 sectionId = draft.sectionId,
@@ -295,14 +399,26 @@ class SaveTaskUseCase(
                 scheduledEndTime = endTime,
                 timezoneId = timezoneId,
                 recurrenceType = draft.recurrenceType,
+                recurrenceConfiguration = resolvedConfig,
                 carryOverOverride = draft.carryOverOverride,
                 carryOverExpirationHours = carryOverHours,
                 customScoringConfiguration = customScoring,
                 customReminderPreferences = customReminders,
                 updatedAt = now,
             )
-            // Section 4 rule: Editing a template never mutates historical occurrences.
-            taskRepository.updateTemplate(updated)
+            val existingOccurrences = taskRepository.getOccurrencesForTemplate(updated.id)
+            val plan = recurrenceEngine.reconcileOccurrences(
+                template = updated,
+                existingOccurrences = existingOccurrences,
+                todayInTaskZone = todayInTaskZone,
+                horizonDays = RecurrenceEngine.DEFAULT_HORIZON_DAYS,
+                nowMillis = now,
+            )
+            taskRepository.updateTemplateAndReconcileOccurrences(
+                template = updated,
+                toUpdate = plan.toUpdate,
+                toInsert = plan.toInsert,
+            )
             DomainResult.Success(updated)
         }
     }
@@ -310,17 +426,60 @@ class SaveTaskUseCase(
 
 class ArchiveTaskUseCase(
     private val taskRepository: TaskRepository,
+    private val recurrenceEngine: RecurrenceEngine = DefaultRecurrenceEngine(),
+    private val timeProvider: TimeProvider? = null,
 ) {
     suspend operator fun invoke(templateId: String) {
-        taskRepository.archiveTemplate(templateId)
+        val template = taskRepository.getTemplateById(templateId)
+        if (template == null || timeProvider == null) {
+            taskRepository.archiveTemplate(templateId)
+            return
+        }
+        val now = timeProvider.currentTimeMillis()
+        val todayInTaskZone = ScheduleDateHelper.todayLocalDate(now, template.timezoneId)
+        val archivedPreview = template.copy(isActive = false, archivedAt = now, updatedAt = now)
+        val existingOccurrences = taskRepository.getOccurrencesForTemplate(templateId)
+        val plan = recurrenceEngine.reconcileOccurrences(
+            template = archivedPreview,
+            existingOccurrences = existingOccurrences,
+            todayInTaskZone = todayInTaskZone,
+            horizonDays = RecurrenceEngine.DEFAULT_HORIZON_DAYS,
+            nowMillis = now,
+        )
+        taskRepository.archiveTemplateAndReconcileOccurrences(
+            id = templateId,
+            toUpdate = plan.toUpdate,
+        )
     }
 }
 
 class RestoreTaskUseCase(
     private val taskRepository: TaskRepository,
+    private val recurrenceEngine: RecurrenceEngine = DefaultRecurrenceEngine(),
+    private val timeProvider: TimeProvider? = null,
 ) {
     suspend operator fun invoke(templateId: String) {
-        taskRepository.restoreTemplate(templateId)
+        val template = taskRepository.getTemplateById(templateId)
+        if (template == null || timeProvider == null) {
+            taskRepository.restoreTemplate(templateId)
+            return
+        }
+        val now = timeProvider.currentTimeMillis()
+        val todayInTaskZone = ScheduleDateHelper.todayLocalDate(now, template.timezoneId)
+        val restoredPreview = template.copy(isActive = true, archivedAt = null, updatedAt = now)
+        val existingOccurrences = taskRepository.getOccurrencesForTemplate(templateId)
+        val plan = recurrenceEngine.reconcileOccurrences(
+            template = restoredPreview,
+            existingOccurrences = existingOccurrences,
+            todayInTaskZone = todayInTaskZone,
+            horizonDays = RecurrenceEngine.DEFAULT_HORIZON_DAYS,
+            nowMillis = now,
+        )
+        taskRepository.restoreTemplateAndReconcileOccurrences(
+            id = templateId,
+            toUpdate = plan.toUpdate,
+            toInsert = plan.toInsert,
+        )
     }
 }
 
@@ -380,7 +539,9 @@ class BuildDashboardSnapshotUseCase(
         val now = timeProvider.currentTimeMillis()
         val today = ScheduleDateHelper.todayIsoDate(now, timeProvider.currentTimeZoneId())
 
-        val todayOccurrences = occurrences.filter { it.scheduledDate == today }
+        val todayOccurrences = occurrences.filter {
+            it.scheduledDate == today && it.status != OccurrenceStatus.CANCELLED
+        }
         val completedToday = todayOccurrences.filter {
             it.status == OccurrenceStatus.COMPLETED || it.status == OccurrenceStatus.PARTIAL
         }

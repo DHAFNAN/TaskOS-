@@ -13,6 +13,7 @@ import com.example.domain.models.CompletionSource
 import com.example.domain.models.CompletionStatus
 import com.example.domain.models.GamificationScopeType
 import com.example.domain.models.MeasurementType
+import com.example.domain.models.MonthlyMissingDayPolicy
 import com.example.domain.models.OccurrenceStatus
 import com.example.domain.models.PointTransactionType
 import com.example.domain.models.RecurrenceConfiguration
@@ -20,6 +21,7 @@ import com.example.domain.models.RecurrenceType
 import com.example.domain.models.ReminderPreferences
 import com.example.domain.models.ScoringConfiguration
 import com.example.domain.models.TaskPriority
+import com.example.domain.models.YearlyLeapDayPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -118,9 +120,13 @@ class TaskOsConverters {
             put("interval", config.interval)
             put("daysOfWeek", JSONArray(config.daysOfWeek.sorted()))
             if (config.dayOfMonth != null) put("dayOfMonth", config.dayOfMonth)
+            put("lastDayOfMonth", config.lastDayOfMonth)
             if (config.monthOfYear != null) put("monthOfYear", config.monthOfYear)
+            if (config.startDate != null) put("startDate", config.startDate)
             if (config.endDate != null) put("endDate", config.endDate)
             if (config.maxOccurrences != null) put("maxOccurrences", config.maxOccurrences)
+            put("missingDayPolicy", config.missingDayPolicy.name)
+            put("yearlyLeapDayPolicy", config.yearlyLeapDayPolicy.name)
         }
         return json.toString()
     }
@@ -136,13 +142,28 @@ class TaskOsConverters {
                 }
             }
         }
+        val missingDayPolicy = json.optString("missingDayPolicy", "")
+            .takeIf { it.isNotBlank() }
+            ?.let { rawPolicy ->
+                runCatching { MonthlyMissingDayPolicy.valueOf(rawPolicy) }.getOrNull()
+            } ?: MonthlyMissingDayPolicy.CLAMP_TO_LAST_DAY
+        val yearlyLeapDayPolicy = json.optString("yearlyLeapDayPolicy", "")
+            .takeIf { it.isNotBlank() }
+            ?.let { rawPolicy ->
+                runCatching { YearlyLeapDayPolicy.valueOf(rawPolicy) }.getOrNull()
+            } ?: YearlyLeapDayPolicy.FEBRUARY_28
+
         return RecurrenceConfiguration(
             interval = json.optInt("interval", 1),
             daysOfWeek = days,
-            dayOfMonth = if (json.has("dayOfMonth")) json.getInt("dayOfMonth") else null,
-            monthOfYear = if (json.has("monthOfYear")) json.getInt("monthOfYear") else null,
-            endDate = if (json.has("endDate")) json.getString("endDate") else null,
-            maxOccurrences = if (json.has("maxOccurrences")) json.getInt("maxOccurrences") else null,
+            dayOfMonth = if (json.has("dayOfMonth") && !json.isNull("dayOfMonth")) json.getInt("dayOfMonth") else null,
+            lastDayOfMonth = json.optBoolean("lastDayOfMonth", false),
+            monthOfYear = if (json.has("monthOfYear") && !json.isNull("monthOfYear")) json.getInt("monthOfYear") else null,
+            startDate = if (json.has("startDate") && !json.isNull("startDate")) json.getString("startDate") else null,
+            endDate = if (json.has("endDate") && !json.isNull("endDate")) json.getString("endDate") else null,
+            maxOccurrences = if (json.has("maxOccurrences") && !json.isNull("maxOccurrences")) json.getInt("maxOccurrences") else null,
+            missingDayPolicy = missingDayPolicy,
+            yearlyLeapDayPolicy = yearlyLeapDayPolicy,
         )
     }
 

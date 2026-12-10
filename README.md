@@ -43,7 +43,8 @@ docs/
 ├── ARCHITECTURE.md
 ├── DATABASE.md
 ├── DATA_MODEL.md
-└── MILESTONES.md
+├── MILESTONES.md
+└── RECURRENCE_ENGINE.md
 ```
 
 ## Milestone Status
@@ -51,7 +52,8 @@ docs/
 - **M0 — Project Foundation & Architecture**: Complete
 - **M1 — Local Database & Core Data Models**: Complete (schema v1 + immutable ledger triggers)
 - **M2 — Task & Category Management**: Complete (schema v2, categories, optional sections, task CRUD, archive/restore, dashboard Room integration)
-- **M3–M8**: Planned incrementally (see `docs/MILESTONES.md`).
+- **M3 — Recurrence & Scheduling Engine**: Complete (deterministic `java.time` `RecurrenceEngine`, DST/timezone & overnight windows, 30-day rolling horizon, duplicate prevention, safe future reconciliation, TaskEditor recurrence UI & live preview)
+- **M4–M8**: Planned incrementally (see `docs/MILESTONES.md`).
 
 ## Build & Verification
 

@@ -1,55 +1,116 @@
 package com.example.core.common
 
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.time.DateTimeException
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
 import java.util.Locale
-import java.util.TimeZone
 
 object ScheduleDateHelper {
 
-    private val timeRegex = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
-    private val dateRegex = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
+    private val timeFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("HH:mm", Locale.US).withResolverStyle(ResolverStyle.STRICT)
 
-    fun todayIsoDate(nowMillis: Long, timezoneId: String): String {
-        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone(timezoneId)
-        }
-        return formatter.format(Date(nowMillis))
-    }
+    private val isoDateFormatter: DateTimeFormatter =
+        DateTimeFormatter.ISO_LOCAL_DATE.withResolverStyle(ResolverStyle.STRICT)
 
-    fun formatTimestampDate(epochMillis: Long, timezoneId: String = TimeZone.getDefault().id): String {
-        val formatter = SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()).apply {
-            timeZone = TimeZone.getTimeZone(timezoneId)
-        }
-        return formatter.format(Date(epochMillis))
-    }
+    private val timestampFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", Locale.getDefault())
 
-    fun isValidTime(value: String): Boolean = timeRegex.matches(value.trim())
+    private val shortDateFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
 
-    fun isValidIsoDate(value: String): Boolean {
-        val match = dateRegex.matchEntire(value.trim()) ?: return false
-        val year = match.groupValues[1].toIntOrNull() ?: return false
-        val month = match.groupValues[2].toIntOrNull() ?: return false
-        val day = match.groupValues[3].toIntOrNull() ?: return false
+    fun safeZoneId(timezoneId: String?): ZoneId {
+        val cleaned = timezoneId?.trim().orEmpty()
+        if (cleaned.isEmpty()) return ZoneId.systemDefault()
         return try {
-            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                isLenient = false
-                set(year, month - 1, day, 0, 0, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            cal.timeInMillis
+            ZoneId.of(cleaned)
+        } catch (_: DateTimeException) {
+            ZoneOffset.UTC
+        }
+    }
+
+    fun isValidTimezoneId(timezoneId: String): Boolean {
+        val cleaned = timezoneId.trim()
+        if (cleaned.isEmpty()) return false
+        return try {
+            ZoneId.of(cleaned)
             true
-        } catch (_: IllegalArgumentException) {
+        } catch (_: DateTimeException) {
             false
         }
     }
 
+    fun parseIsoDate(value: String): LocalDate? {
+        val cleaned = value.trim()
+        if (cleaned.isEmpty()) return null
+        return try {
+            LocalDate.parse(cleaned, isoDateFormatter)
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    fun parseTime(value: String): LocalTime? {
+        val cleaned = value.trim()
+        if (cleaned.isEmpty()) return null
+        return try {
+            LocalTime.parse(cleaned, timeFormatter)
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    fun todayLocalDate(nowMillis: Long, timezoneId: String): LocalDate =
+        Instant.ofEpochMilli(nowMillis).atZone(safeZoneId(timezoneId)).toLocalDate()
+
+    fun todayIsoDate(nowMillis: Long, timezoneId: String): String =
+        todayLocalDate(nowMillis, timezoneId).toString()
+
+    fun plusDaysIsoDate(isoDate: String, days: Long): String {
+        val date = parseIsoDate(isoDate) ?: return isoDate
+        return date.plusDays(days).toString()
+    }
+
+    fun formatTimestampDate(
+        epochMillis: Long,
+        timezoneId: String = ZoneId.systemDefault().id,
+    ): String {
+        val zoned = Instant.ofEpochMilli(epochMillis).atZone(safeZoneId(timezoneId))
+        return timestampFormatter.format(zoned)
+    }
+
+    fun formatPreviewDate(date: LocalDate): String = shortDateFormatter.format(date)
+
+    fun isValidTime(value: String): Boolean = parseTime(value) != null
+
+    fun isValidIsoDate(value: String): Boolean = parseIsoDate(value) != null
+
     fun isOvernightWindow(startTime: String?, endTime: String?): Boolean {
         if (startTime.isNullOrBlank() || endTime.isNullOrBlank()) return false
-        if (!isValidTime(startTime) || !isValidTime(endTime)) return false
-        return endTime.trim() < startTime.trim()
+        val start = parseTime(startTime) ?: return false
+        val end = parseTime(endTime) ?: return false
+        return end.isBefore(start)
     }
+
+    /**
+     * Resolves a local date + HH:mm time in [zoneId] with deterministic DST semantics:
+     * - During spring-forward gaps (nonexistent local time), java.time shifts forward by the gap duration.
+     * - During fall-back overlaps (ambiguous local time), java.time selects the earlier offset.
+     */
+    fun resolveZonedDateTime(
+        date: LocalDate,
+        time: LocalTime,
+        zoneId: ZoneId,
+    ): ZonedDateTime = LocalDateTime.of(date, time).atZone(zoneId).withEarlierOffsetAtOverlap()
 
     fun resolveWindowEpochMillis(
         scheduledDate: String,
@@ -57,42 +118,40 @@ object ScheduleDateHelper {
         endTime: String?,
         timezoneId: String,
     ): Pair<Long?, Long?> {
-        if (!isValidIsoDate(scheduledDate)) return null to null
-        val tz = TimeZone.getTimeZone(timezoneId)
-
-        val startMillis = startTime?.takeIf { isValidTime(it) }?.let {
-            toEpochMillis(scheduledDate, it, tz, addDays = 0)
-        }
-        val endMillis = endTime?.takeIf { isValidTime(it) }?.let {
-            val addDays = if (isOvernightWindow(startTime, endTime)) 1 else 0
-            toEpochMillis(scheduledDate, it, tz, addDays = addDays)
-        }
-        return startMillis to endMillis
+        val date = parseIsoDate(scheduledDate) ?: return null to null
+        return resolveWindowEpochMillis(
+            scheduledDate = date,
+            startTime = startTime,
+            endTime = endTime,
+            timezoneId = timezoneId,
+        )
     }
 
-    private fun toEpochMillis(
-        isoDate: String,
-        hhMm: String,
-        timeZone: TimeZone,
-        addDays: Int,
-    ): Long {
-        val dateParts = isoDate.trim().split("-")
-        val timeParts = hhMm.trim().split(":")
-        val cal = Calendar.getInstance(timeZone).apply {
-            isLenient = false
-            set(
-                dateParts[0].toInt(),
-                dateParts[1].toInt() - 1,
-                dateParts[2].toInt(),
-                timeParts[0].toInt(),
-                timeParts[1].toInt(),
-                0,
-            )
-            set(Calendar.MILLISECOND, 0)
-            if (addDays != 0) {
-                add(Calendar.DAY_OF_MONTH, addDays)
-            }
+    fun resolveWindowEpochMillis(
+        scheduledDate: LocalDate,
+        startTime: String?,
+        endTime: String?,
+        timezoneId: String,
+    ): Pair<Long?, Long?> {
+        val zone = safeZoneId(timezoneId)
+        val parsedStart = startTime?.let(::parseTime)
+        val parsedEnd = endTime?.let(::parseTime)
+        val overnight = parsedStart != null && parsedEnd != null && parsedEnd.isBefore(parsedStart)
+
+        val startZoned = parsedStart?.let { resolveZonedDateTime(scheduledDate, it, zone) }
+        val endDate = if (overnight) scheduledDate.plusDays(1) else scheduledDate
+        val rawEndZoned = parsedEnd?.let { resolveZonedDateTime(endDate, it, zone) }
+
+        val adjustedEndZoned = if (startZoned != null && rawEndZoned != null &&
+            rawEndZoned.toInstant().isBefore(startZoned.toInstant())
+        ) {
+            // Only possible if both start and end fall around a DST spring-forward gap on the same day.
+            val wallDuration = Duration.between(parsedStart, parsedEnd)
+            startZoned.plus(if (wallDuration.isNegative) Duration.ZERO else wallDuration)
+        } else {
+            rawEndZoned
         }
-        return cal.timeInMillis
+
+        return startZoned?.toInstant()?.toEpochMilli() to adjustedEndZoned?.toInstant()?.toEpochMilli()
     }
 }

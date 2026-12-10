@@ -25,6 +25,17 @@ enum class RecurrenceType {
     YEARLY,
 }
 
+enum class MonthlyMissingDayPolicy {
+    CLAMP_TO_LAST_DAY,
+    SKIP_MONTH,
+}
+
+enum class YearlyLeapDayPolicy {
+    FEBRUARY_28,
+    MARCH_1,
+    SKIP_YEAR,
+}
+
 enum class CarryOverOverride {
     INHERIT_GLOBAL,
     ENABLED,
@@ -39,6 +50,7 @@ enum class OccurrenceStatus {
     MISSED,
     CARRIED_OVER,
     SKIPPED,
+    CANCELLED,
 }
 
 enum class CompletionStatus {

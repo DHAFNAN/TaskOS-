@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
@@ -54,7 +54,7 @@ val categoryIconOptions: List<CategoryIconOption> = listOf(
     CategoryIconOption("folder", "General", Icons.Filled.Folder),
     CategoryIconOption("work", "Work", Icons.Filled.Work),
     CategoryIconOption("fitness", "Fitness", Icons.Filled.FitnessCenter),
-    CategoryIconOption("book", "Study", Icons.Filled.MenuBook),
+    CategoryIconOption("book", "Study", Icons.AutoMirrored.Filled.MenuBook),
     CategoryIconOption("home", "Home", Icons.Filled.Home),
     CategoryIconOption("heart", "Health", Icons.Filled.Favorite),
     CategoryIconOption("code", "Coding", Icons.Filled.Code),
@@ -183,11 +183,14 @@ fun OccurrenceStatusBadge(
             OccurrenceStatus.MISSED -> "Missed"
             OccurrenceStatus.CARRIED_OVER -> "Carried Over"
             OccurrenceStatus.SKIPPED -> "Skipped"
+            OccurrenceStatus.CANCELLED -> "Cancelled"
         }
     }
     val (container, content) = when {
         isOverdue || status == OccurrenceStatus.MISSED ->
             MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        status == OccurrenceStatus.CANCELLED || status == OccurrenceStatus.SKIPPED ->
+            MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
         status == OccurrenceStatus.COMPLETED ->
             MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
         status == OccurrenceStatus.PARTIAL || status == OccurrenceStatus.CARRIED_OVER ->

@@ -54,19 +54,38 @@ interface TaskRepository : TaskOsRepository {
     fun observeArchivedTemplates(): Flow<List<TaskTemplate>>
     fun observeActiveTemplatesByCategory(categoryId: String): Flow<List<TaskTemplate>>
     suspend fun getTemplateById(id: String): TaskTemplate?
+    suspend fun getActiveTemplates(): List<TaskTemplate>
     suspend fun createTemplate(template: TaskTemplate)
     suspend fun createTemplateWithOptionalOccurrence(
         template: TaskTemplate,
         initialOccurrence: TaskOccurrence?,
     )
+    suspend fun createTemplateWithOccurrences(
+        template: TaskTemplate,
+        occurrences: List<TaskOccurrence>,
+    )
     suspend fun updateTemplate(template: TaskTemplate)
+    suspend fun updateTemplateAndReconcileOccurrences(
+        template: TaskTemplate,
+        toUpdate: List<TaskOccurrence>,
+        toInsert: List<TaskOccurrence>,
+    )
     suspend fun setTemplateActive(id: String, isActive: Boolean)
     suspend fun updateTemplatePriority(
         id: String,
         priority: com.example.domain.models.TaskPriority,
     )
     suspend fun archiveTemplate(id: String)
+    suspend fun archiveTemplateAndReconcileOccurrences(
+        id: String,
+        toUpdate: List<TaskOccurrence>,
+    )
     suspend fun restoreTemplate(id: String)
+    suspend fun restoreTemplateAndReconcileOccurrences(
+        id: String,
+        toUpdate: List<TaskOccurrence>,
+        toInsert: List<TaskOccurrence>,
+    )
 
     fun observeAllOccurrences(): Flow<List<TaskOccurrence>>
     fun observeOccurrencesForTemplate(templateId: String): Flow<List<TaskOccurrence>>
@@ -74,6 +93,7 @@ interface TaskRepository : TaskOsRepository {
     suspend fun getOccurrencesForTemplate(templateId: String): List<TaskOccurrence>
     suspend fun getOccurrenceById(id: String): TaskOccurrence?
     suspend fun createOccurrence(occurrence: TaskOccurrence)
+    suspend fun insertOccurrencesIgnore(occurrences: List<TaskOccurrence>): Int
     suspend fun updateOccurrence(occurrence: TaskOccurrence)
 
     suspend fun getCompletionForOccurrence(occurrenceId: String): TaskCompletion?

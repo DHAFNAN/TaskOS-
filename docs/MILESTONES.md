@@ -5,7 +5,7 @@
 | **M0** | Project foundation, Kotlin/Compose setup, modular packages, Navigation Compose, Material 3 Light/Dark design system, custom icon, docs, GitHub CI | **Complete** |
 | **M1** | Room + SQLite database, core entities (templates, occurrences, categories, ledger, streaks, ranks, measurements, settings), DAOs, repositories, DI, migrations | **Complete** |
 | **M2** | Task & category CRUD, optional sections, priorities, archive/restore, descriptions, search/filter/sort, Dashboard Room integration | **Complete** |
-| **M3** | Scheduling windows, recurrence engine (daily/weekly/monthly/yearly), timezone & overnight handling, duplicate prevention | Planned |
+| **M3** | Recurrence & scheduling engine (`NONE`/`DAILY`/`WEEKLY`/`MONTHLY`/`YEARLY`), `java.time` DST/timezone & overnight handling, 30-day rolling horizon, duplicate prevention, safe future reconciliation, `TaskEditor` recurrence UI & preview | **Complete** |
 | **M4** | Measurement system (Yes/No, quantitative, custom units, strict/proportional) & carry-over engine | Planned |
 | **M5** | Hybrid scoring engine, immutable points ledger, occurrence-based streaks, ranks & achievements | Planned |
 | **M6** | Android notifications, exact/fallback reminders, dashboard KPIs & daily/weekly/monthly/yearly analytics | Planned |

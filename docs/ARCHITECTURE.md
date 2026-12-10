@@ -35,9 +35,19 @@ TaskOS follows **MVVM with Clean Architecture** across three logical layers insi
 - **Milestone 2 Presentation (`features/*`)**:
   - Top-level adaptive destinations: `Dashboard`, `Tasks`, `Categories`, `Archive`, `Settings`.
   - Secondary destinations: `CategoryDetail`, `TaskDetail`, `TaskEditor` (create/edit).
-- **Dependency Injection**: Manual constructor injection via `AppContainer` (`DefaultAppContainer`) initialized in `TaskOsApplication`, providing singleton instances of `TaskOsDatabase`, DAOs, repositories, M2 use cases, `AppDispatchers`, and `TimeProvider`.
+- **Dependency Injection**: Manual constructor injection via `AppContainer` (`DefaultAppContainer`) initialized in `TaskOsApplication`, providing singleton instances of `TaskOsDatabase`, DAOs, repositories, `RecurrenceEngine`, M2/M3 use cases, `AppDispatchers`, and `TimeProvider`.
 
-## 4. Android Platform Constraints & Free Alternatives
+## 4. Milestone 3 Recurrence & Scheduling Engine
+
+- **`java.time` Core Library Desugaring**: Enabled in `app/build.gradle.kts` (`desugar_jdk_libs:2.1.5`) so pure `java.time` (`LocalDate`, `LocalTime`, `ZonedDateTime`, `ZoneId`, `YearMonth`) runs reliably down to `minSdk = 24`.
+- **`RecurrenceEngine` (`domain/engines/RecurrenceEngine.kt`)**: Supports `NONE`, `DAILY`, `WEEKLY`, `MONTHLY` (specific day or last day + `CLAMP_TO_LAST_DAY` / `SKIP_MONTH`), and `YEARLY` (with Feb 29 policies `FEBRUARY_28` / `MARCH_1` / `SKIP_YEAR`), optional `startDate`/`endDate`/`maxOccurrences`, DST-safe `ScheduleDateHelper`, and overnight window calculation (`end < start` -> `D+1`).
+- **Rolling Horizon & Reconciliation (`domain/usecases/RecurrenceUseCases.kt`)**:
+  - `SaveTaskUseCase` auto-generates a 30-day rolling horizon (`DEFAULT_HORIZON_DAYS = 30`) on recurring task creation and safely reconciles strictly future `PENDING`/`CANCELLED` occurrences on template edits without altering historical/started/completed rows.
+  - `TaskOsApplication.onCreate()` triggers `GenerateMissingOccurrencesUseCase` asynchronously on `dispatchers.io` to backfill upcoming dates on startup idempotently.
+  - `TaskEditorScreen` and `TaskEditorViewModel` integrate full recurrence controls and live upcoming-date previews via `PreviewRecurrenceDatesUseCase`.
+  - See `docs/RECURRENCE_ENGINE.md` for detailed rules.
+
+## 5. Android Platform Constraints & Free Alternatives
 
 - **Automatic Google Drive Backups (Planned for Milestone 7)**:
   - Android's Storage Access Framework (SAF) `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT` grants user-selected file access cleanly for manual Drive or local exports, but Android does not guarantee indefinite silent background uploads to arbitrary Drive folders via SAF alone.

@@ -162,12 +162,12 @@ fun SettingsScreen(
 
             TaskOsSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "TaskOS · Milestone 2",
+                    text = "TaskOS · Milestone 3",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Offline-first Kotlin + Jetpack Compose with Room SQLite storage, immutable point ledger, and Task & Category Management.",
+                    text = "Offline-first Kotlin + Jetpack Compose with Room SQLite storage, immutable point ledger, Task & Category Management, and deterministic Recurrence Engine.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),

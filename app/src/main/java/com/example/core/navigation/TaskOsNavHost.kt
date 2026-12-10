@@ -414,6 +414,7 @@ fun TaskOsNavHost(
                     taskRepository = appContainer.taskRepository,
                     categoryRepository = appContainer.categoryRepository,
                     saveTaskUseCase = appContainer.saveTaskUseCase,
+                    previewRecurrenceDatesUseCase = appContainer.previewRecurrenceDatesUseCase,
                     timeProvider = appContainer.timeProvider,
                 ),
             )

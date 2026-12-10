@@ -55,7 +55,15 @@ import com.example.core.theme.completionPolicyLabel
 import com.example.core.theme.measurementSummary
 import com.example.core.theme.priorityLabel
 import com.example.core.theme.recurrenceLabel
+import com.example.domain.models.MonthlyMissingDayPolicy
+import com.example.domain.models.RecurrenceType
 import com.example.domain.models.TaskPriority
+import com.example.domain.models.TaskTemplate
+import com.example.domain.models.YearlyLeapDayPolicy
+import java.time.DayOfWeek
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -292,7 +300,7 @@ fun TaskDetailScreen(
                         }
                         DetailRow(label = "Time Window", value = timeWindow)
                         DetailRow(label = "Timezone", value = task.timezoneId)
-                        DetailRow(label = "Recurrence", value = recurrenceLabel(task.recurrenceType))
+                        DetailRow(label = "Recurrence", value = recurrenceDetailSummary(task))
                         val carryOverText = buildString {
                             append(carryOverLabel(task.carryOverOverride))
                             task.carryOverExpirationHours?.let { append(" (${it}h expiry)") }
@@ -424,3 +432,62 @@ private fun DetailRow(
         )
     }
 }
+
+private fun recurrenceDetailSummary(task: TaskTemplate): String {
+    val cfg = task.recurrenceConfiguration
+    if (task.recurrenceType == RecurrenceType.NONE) {
+        return cfg.startDate?.let { "One-time · $it" } ?: recurrenceLabel(RecurrenceType.NONE)
+    }
+    val interval = cfg.interval.coerceAtLeast(1)
+    val base = when (task.recurrenceType) {
+        RecurrenceType.NONE -> recurrenceLabel(RecurrenceType.NONE)
+        RecurrenceType.DAILY -> if (interval == 1) "Daily" else "Every $interval days"
+        RecurrenceType.WEEKLY -> {
+            val days = cfg.daysOfWeek
+                .filter { it in 1..7 }
+                .sorted()
+                .joinToString(", ") { iso ->
+                    DayOfWeek.of(iso).getDisplayName(TextStyle.SHORT, Locale.getDefault())
+                }
+            val freq = if (interval == 1) "Weekly" else "Every $interval weeks"
+            if (days.isNotEmpty()) "$freq ($days)" else freq
+        }
+        RecurrenceType.MONTHLY -> {
+            val freq = if (interval == 1) "Monthly" else "Every $interval months"
+            if (cfg.lastDayOfMonth) {
+                "$freq (Last day)"
+            } else {
+                val day = cfg.dayOfMonth ?: "—"
+                val policy = when (cfg.missingDayPolicy) {
+                    MonthlyMissingDayPolicy.CLAMP_TO_LAST_DAY -> "clamp"
+                    MonthlyMissingDayPolicy.SKIP_MONTH -> "skip missing"
+                }
+                "$freq (Day $day, $policy)"
+            }
+        }
+        RecurrenceType.YEARLY -> {
+            val freq = if (interval == 1) "Yearly" else "Every $interval years"
+            val monthName = cfg.monthOfYear?.let {
+                Month.of(it.coerceIn(1, 12)).getDisplayName(TextStyle.SHORT, Locale.getDefault())
+            } ?: "—"
+            val day = cfg.dayOfMonth ?: "—"
+            val leapNote = if (cfg.monthOfYear == 2 && cfg.dayOfMonth == 29) {
+                when (cfg.yearlyLeapDayPolicy) {
+                    YearlyLeapDayPolicy.FEBRUARY_28 -> ", non-leap: Feb 28"
+                    YearlyLeapDayPolicy.MARCH_1 -> ", non-leap: Mar 1"
+                    YearlyLeapDayPolicy.SKIP_YEAR -> ", leap years only"
+                }
+            } else {
+                ""
+            }
+            "$freq ($monthName $day$leapNote)"
+        }
+    }
+    val extras = buildList {
+        cfg.startDate?.let { add("from $it") }
+        cfg.endDate?.let { add("until $it") }
+        cfg.maxOccurrences?.let { add("max $it") }
+    }
+    return if (extras.isEmpty()) base else "$base · ${extras.joinToString(" · ")}"
+}
+

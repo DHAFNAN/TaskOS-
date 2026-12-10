@@ -30,6 +30,8 @@ import com.example.data.repository.LocalGamificationRepository
 import com.example.data.repository.LocalLedgerRepository
 import com.example.data.repository.LocalTaskRepository
 import com.example.data.repository.LocalUserSettingsRepository
+import com.example.domain.engines.DefaultRecurrenceEngine
+import com.example.domain.engines.RecurrenceEngine
 import com.example.domain.repository.BackupMetadataRepository
 import com.example.domain.repository.CategoryRepository
 import com.example.domain.repository.GamificationRepository
@@ -41,6 +43,9 @@ import com.example.domain.usecases.ArchiveSectionUseCase
 import com.example.domain.usecases.ArchiveTaskUseCase
 import com.example.domain.usecases.BuildDashboardSnapshotUseCase
 import com.example.domain.usecases.FilterAndSortTasksUseCase
+import com.example.domain.usecases.GenerateMissingOccurrencesUseCase
+import com.example.domain.usecases.PreviewRecurrenceDatesUseCase
+import com.example.domain.usecases.ReconcileTemplateOccurrencesUseCase
 import com.example.domain.usecases.ReorderSectionsUseCase
 import com.example.domain.usecases.RestoreCategoryUseCase
 import com.example.domain.usecases.RestoreTaskUseCase
@@ -169,15 +174,26 @@ class Milestone2UiTest {
         override val backupMetadataRepository: BackupMetadataRepository =
             LocalBackupMetadataRepository(backupMetadataDao, dispatchers)
 
+        override val recurrenceEngine: RecurrenceEngine = DefaultRecurrenceEngine()
+        override val generateMissingOccurrencesUseCase =
+            GenerateMissingOccurrencesUseCase(taskRepository, recurrenceEngine, timeProvider)
+        override val reconcileTemplateOccurrencesUseCase =
+            ReconcileTemplateOccurrencesUseCase(taskRepository, recurrenceEngine, timeProvider)
+        override val previewRecurrenceDatesUseCase =
+            PreviewRecurrenceDatesUseCase(recurrenceEngine, timeProvider)
+
         override val saveCategoryUseCase = SaveCategoryUseCase(categoryRepository, timeProvider)
         override val archiveCategoryUseCase = ArchiveCategoryUseCase(categoryRepository)
         override val restoreCategoryUseCase = RestoreCategoryUseCase(categoryRepository)
         override val saveSectionUseCase = SaveSectionUseCase(categoryRepository, timeProvider)
         override val reorderSectionsUseCase = ReorderSectionsUseCase(categoryRepository)
         override val archiveSectionUseCase = ArchiveSectionUseCase(categoryRepository)
-        override val saveTaskUseCase = SaveTaskUseCase(taskRepository, categoryRepository, timeProvider)
-        override val archiveTaskUseCase = ArchiveTaskUseCase(taskRepository)
-        override val restoreTaskUseCase = RestoreTaskUseCase(taskRepository)
+        override val saveTaskUseCase =
+            SaveTaskUseCase(taskRepository, categoryRepository, timeProvider, recurrenceEngine)
+        override val archiveTaskUseCase =
+            ArchiveTaskUseCase(taskRepository, recurrenceEngine, timeProvider)
+        override val restoreTaskUseCase =
+            RestoreTaskUseCase(taskRepository, recurrenceEngine, timeProvider)
         override val updateTaskPriorityUseCase = UpdateTaskPriorityUseCase(taskRepository)
         override val filterAndSortTasksUseCase = FilterAndSortTasksUseCase()
         override val buildDashboardSnapshotUseCase = BuildDashboardSnapshotUseCase(timeProvider)

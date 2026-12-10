@@ -3,14 +3,18 @@ package com.example.features.tasks
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.core.common.ScheduleDateHelper
 import com.example.core.common.TimeProvider
+import com.example.domain.engines.DefaultRecurrenceEngine
 import com.example.domain.models.Category
 import com.example.domain.models.MeasurementType
 import com.example.domain.models.MeasurementUnit
+import com.example.domain.models.RecurrenceType
 import com.example.domain.models.Section
 import com.example.domain.repository.CategoryRepository
 import com.example.domain.repository.TaskRepository
 import com.example.domain.usecases.DomainResult
+import com.example.domain.usecases.PreviewRecurrenceDatesUseCase
 import com.example.domain.usecases.SaveTaskUseCase
 import com.example.domain.usecases.TaskDraft
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,12 +24,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.util.UUID
 
 data class TaskEditorUiState(
     val isLoading: Boolean = true,
     val isEditMode: Boolean = false,
     val draft: TaskDraft = TaskDraft(),
+    val todayDate: LocalDate = LocalDate.now(),
+    val upcomingPreviewDates: List<LocalDate> = emptyList(),
     val categories: List<Category> = emptyList(),
     val availableSections: List<Section> = emptyList(),
     val measurementUnits: List<MeasurementUnit> = emptyList(),
@@ -40,6 +47,7 @@ class TaskEditorViewModel(
     private val taskRepository: TaskRepository,
     categoryRepository: CategoryRepository,
     private val saveTaskUseCase: SaveTaskUseCase,
+    private val previewRecurrenceDatesUseCase: PreviewRecurrenceDatesUseCase,
     private val timeProvider: TimeProvider,
 ) : ViewModel() {
 
@@ -59,6 +67,7 @@ class TaskEditorViewModel(
             if (templateId != null) {
                 val existing = taskRepository.getTemplateById(templateId)
                 if (existing != null) {
+                    val recConfig = existing.recurrenceConfiguration
                     draftState.value = TaskDraft(
                         templateId = existing.id,
                         title = existing.title,
@@ -73,11 +82,25 @@ class TaskEditorViewModel(
                         measurementUnit = existing.measurementUnit.orEmpty(),
                         measurementUnitId = existing.measurementUnitId,
                         completionPolicy = existing.completionPolicy,
-                        scheduledDate = "", // Template edits never rewrite historical occurrences
+                        scheduledDate = if (existing.recurrenceType == RecurrenceType.NONE) {
+                            recConfig.startDate.orEmpty()
+                        } else {
+                            ""
+                        },
                         scheduledStartTime = existing.scheduledStartTime.orEmpty(),
                         scheduledEndTime = existing.scheduledEndTime.orEmpty(),
                         timezoneId = existing.timezoneId,
                         recurrenceType = existing.recurrenceType,
+                        recurrenceStartDate = recConfig.startDate.orEmpty(),
+                        recurrenceEndDate = recConfig.endDate.orEmpty(),
+                        recurrenceIntervalInput = recConfig.interval.coerceAtLeast(1).toString(),
+                        recurrenceDaysOfWeek = recConfig.daysOfWeek,
+                        recurrenceDayOfMonthInput = recConfig.dayOfMonth?.toString().orEmpty(),
+                        recurrenceLastDayOfMonth = recConfig.lastDayOfMonth,
+                        recurrenceMonthOfYear = recConfig.monthOfYear ?: 1,
+                        monthlyMissingDayPolicy = recConfig.missingDayPolicy,
+                        yearlyLeapDayPolicy = recConfig.yearlyLeapDayPolicy,
+                        recurrenceMaxOccurrencesInput = recConfig.maxOccurrences?.toString().orEmpty(),
                         carryOverOverride = existing.carryOverOverride,
                         carryOverExpirationHoursInput = existing.carryOverExpirationHours?.toString().orEmpty(),
                         customScoringEnabled = existing.customScoringConfiguration != null,
@@ -113,10 +136,18 @@ class TaskEditorViewModel(
         } else {
             draft
         }
+        val resolvedZone = activeDraft.timezoneId.trim()
+            .takeIf { ScheduleDateHelper.isValidTimezoneId(it) }
+            ?: timeProvider.currentTimeZoneId()
+        val today = ScheduleDateHelper.todayLocalDate(timeProvider.currentTimeMillis(), resolvedZone)
+        val previewDates = previewRecurrenceDatesUseCase(activeDraft, count = 6)
+
         TaskEditorUiState(
             isLoading = status.first,
             isEditMode = templateId != null,
             draft = activeDraft,
+            todayDate = today,
+            upcomingPreviewDates = previewDates,
             categories = categories,
             availableSections = sections.filter { it.categoryId == activeDraft.categoryId },
             measurementUnits = units,
@@ -127,11 +158,73 @@ class TaskEditorViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = TaskEditorUiState(isLoading = true, isEditMode = templateId != null),
+        initialValue = TaskEditorUiState(
+            isLoading = true,
+            isEditMode = templateId != null,
+            todayDate = timeProvider.currentLocalDate(),
+        ),
     )
 
     fun updateDraft(transform: (TaskDraft) -> TaskDraft) {
         draftState.update(transform)
+        errorsState.value = emptyMap()
+    }
+
+    fun selectRecurrenceType(type: RecurrenceType) {
+        draftState.update { current ->
+            val zone = current.timezoneId.trim()
+                .takeIf { ScheduleDateHelper.isValidTimezoneId(it) }
+                ?: timeProvider.currentTimeZoneId()
+            val today = ScheduleDateHelper.todayLocalDate(timeProvider.currentTimeMillis(), zone)
+            val anchorDate = current.recurrenceStartDate.trim()
+                .ifEmpty { current.scheduledDate.trim() }
+                .let { ScheduleDateHelper.parseIsoDate(it) ?: today }
+
+            val defaultStart = if (type != RecurrenceType.NONE && current.recurrenceStartDate.isBlank()) {
+                anchorDate.toString()
+            } else {
+                current.recurrenceStartDate
+            }
+            val defaultDays = if (type == RecurrenceType.WEEKLY && current.recurrenceDaysOfWeek.isEmpty()) {
+                setOf(anchorDate.dayOfWeek.value)
+            } else {
+                current.recurrenceDaysOfWeek
+            }
+            val defaultDom = if (
+                (type == RecurrenceType.MONTHLY || type == RecurrenceType.YEARLY) &&
+                current.recurrenceDayOfMonthInput.isBlank() &&
+                !current.recurrenceLastDayOfMonth
+            ) {
+                anchorDate.dayOfMonth.toString()
+            } else {
+                current.recurrenceDayOfMonthInput
+            }
+            val defaultMonth = if (type == RecurrenceType.YEARLY && current.recurrenceType != RecurrenceType.YEARLY) {
+                anchorDate.monthValue
+            } else {
+                current.recurrenceMonthOfYear
+            }
+
+            current.copy(
+                recurrenceType = type,
+                recurrenceStartDate = defaultStart,
+                recurrenceDaysOfWeek = defaultDays,
+                recurrenceDayOfMonthInput = defaultDom,
+                recurrenceMonthOfYear = defaultMonth,
+            )
+        }
+        errorsState.value = emptyMap()
+    }
+
+    fun toggleWeekday(isoDay: Int) {
+        draftState.update { current ->
+            val updated = if (isoDay in current.recurrenceDaysOfWeek) {
+                current.recurrenceDaysOfWeek - isoDay
+            } else {
+                current.recurrenceDaysOfWeek + isoDay
+            }
+            current.copy(recurrenceDaysOfWeek = updated)
+        }
         errorsState.value = emptyMap()
     }
 
@@ -197,16 +290,20 @@ class TaskEditorViewModel(
             taskRepository: TaskRepository,
             categoryRepository: CategoryRepository,
             saveTaskUseCase: SaveTaskUseCase,
+            previewRecurrenceDatesUseCase: PreviewRecurrenceDatesUseCase? = null,
             timeProvider: TimeProvider,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val previewUseCase = previewRecurrenceDatesUseCase
+                    ?: PreviewRecurrenceDatesUseCase(DefaultRecurrenceEngine(), timeProvider)
                 return TaskEditorViewModel(
                     templateId = templateId,
                     initialCategoryId = initialCategoryId,
                     taskRepository = taskRepository,
                     categoryRepository = categoryRepository,
                     saveTaskUseCase = saveTaskUseCase,
+                    previewRecurrenceDatesUseCase = previewUseCase,
                     timeProvider = timeProvider,
                 ) as T
             }

@@ -45,6 +45,9 @@ interface TaskDao {
     @Query("SELECT * FROM task_templates WHERE archivedAt IS NULL ORDER BY createdAt DESC")
     fun observeActiveTemplates(): Flow<List<TaskTemplateEntity>>
 
+    @Query("SELECT * FROM task_templates WHERE isActive = 1 AND archivedAt IS NULL ORDER BY createdAt DESC")
+    suspend fun getActiveTemplates(): List<TaskTemplateEntity>
+
     @Query("SELECT * FROM task_templates WHERE archivedAt IS NOT NULL ORDER BY archivedAt DESC")
     fun observeArchivedTemplates(): Flow<List<TaskTemplateEntity>>
 
@@ -75,8 +78,14 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertOccurrence(occurrence: TaskOccurrenceEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOccurrencesIgnore(occurrences: List<TaskOccurrenceEntity>): List<Long>
+
     @Update
     suspend fun updateOccurrence(occurrence: TaskOccurrenceEntity)
+
+    @Update
+    suspend fun updateOccurrences(occurrences: List<TaskOccurrenceEntity>)
 
     @Query("SELECT * FROM task_occurrences WHERE id = :id LIMIT 1")
     suspend fun getOccurrenceById(id: String): TaskOccurrenceEntity?

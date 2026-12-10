@@ -18,6 +18,8 @@ import com.example.data.repository.LocalGamificationRepository
 import com.example.data.repository.LocalLedgerRepository
 import com.example.data.repository.LocalTaskRepository
 import com.example.data.repository.LocalUserSettingsRepository
+import com.example.domain.engines.DefaultRecurrenceEngine
+import com.example.domain.engines.RecurrenceEngine
 import com.example.domain.repository.BackupMetadataRepository
 import com.example.domain.repository.CategoryRepository
 import com.example.domain.repository.GamificationRepository
@@ -29,6 +31,9 @@ import com.example.domain.usecases.ArchiveSectionUseCase
 import com.example.domain.usecases.ArchiveTaskUseCase
 import com.example.domain.usecases.BuildDashboardSnapshotUseCase
 import com.example.domain.usecases.FilterAndSortTasksUseCase
+import com.example.domain.usecases.GenerateMissingOccurrencesUseCase
+import com.example.domain.usecases.PreviewRecurrenceDatesUseCase
+import com.example.domain.usecases.ReconcileTemplateOccurrencesUseCase
 import com.example.domain.usecases.ReorderSectionsUseCase
 import com.example.domain.usecases.RestoreCategoryUseCase
 import com.example.domain.usecases.RestoreTaskUseCase
@@ -55,6 +60,12 @@ interface AppContainer {
     val gamificationRepository: GamificationRepository
     val userSettingsRepository: UserSettingsRepository
     val backupMetadataRepository: BackupMetadataRepository
+
+    // Milestone 3 Engines & Use Cases
+    val recurrenceEngine: RecurrenceEngine
+    val generateMissingOccurrencesUseCase: GenerateMissingOccurrencesUseCase
+    val reconcileTemplateOccurrencesUseCase: ReconcileTemplateOccurrencesUseCase
+    val previewRecurrenceDatesUseCase: PreviewRecurrenceDatesUseCase
 
     // Milestone 2 Use Cases
     val saveCategoryUseCase: SaveCategoryUseCase
@@ -112,6 +123,22 @@ class DefaultAppContainer(context: Context) : AppContainer {
         LocalBackupMetadataRepository(backupMetadataDao, dispatchers)
     }
 
+    override val recurrenceEngine: RecurrenceEngine by lazy {
+        DefaultRecurrenceEngine()
+    }
+
+    override val generateMissingOccurrencesUseCase: GenerateMissingOccurrencesUseCase by lazy {
+        GenerateMissingOccurrencesUseCase(taskRepository, recurrenceEngine, timeProvider)
+    }
+
+    override val reconcileTemplateOccurrencesUseCase: ReconcileTemplateOccurrencesUseCase by lazy {
+        ReconcileTemplateOccurrencesUseCase(taskRepository, recurrenceEngine, timeProvider)
+    }
+
+    override val previewRecurrenceDatesUseCase: PreviewRecurrenceDatesUseCase by lazy {
+        PreviewRecurrenceDatesUseCase(recurrenceEngine, timeProvider)
+    }
+
     override val saveCategoryUseCase: SaveCategoryUseCase by lazy {
         SaveCategoryUseCase(categoryRepository, timeProvider)
     }
@@ -137,15 +164,15 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
 
     override val saveTaskUseCase: SaveTaskUseCase by lazy {
-        SaveTaskUseCase(taskRepository, categoryRepository, timeProvider)
+        SaveTaskUseCase(taskRepository, categoryRepository, timeProvider, recurrenceEngine)
     }
 
     override val archiveTaskUseCase: ArchiveTaskUseCase by lazy {
-        ArchiveTaskUseCase(taskRepository)
+        ArchiveTaskUseCase(taskRepository, recurrenceEngine, timeProvider)
     }
 
     override val restoreTaskUseCase: RestoreTaskUseCase by lazy {
-        RestoreTaskUseCase(taskRepository)
+        RestoreTaskUseCase(taskRepository, recurrenceEngine, timeProvider)
     }
 
     override val updateTaskPriorityUseCase: UpdateTaskPriorityUseCase by lazy {

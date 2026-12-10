@@ -71,6 +71,10 @@ class LocalTaskRepository(
         taskDao.getTemplateById(id)?.toDomain()
     }
 
+    override suspend fun getActiveTemplates(): List<TaskTemplate> = withContext(dispatchers.io) {
+        taskDao.getActiveTemplates().map { it.toDomain() }
+    }
+
     override suspend fun createTemplate(template: TaskTemplate) = withContext(dispatchers.io) {
         taskDao.insertTemplate(template.toEntity())
     }
@@ -78,17 +82,41 @@ class LocalTaskRepository(
     override suspend fun createTemplateWithOptionalOccurrence(
         template: TaskTemplate,
         initialOccurrence: TaskOccurrence?,
+    ) = createTemplateWithOccurrences(
+        template = template,
+        occurrences = listOfNotNull(initialOccurrence),
+    )
+
+    override suspend fun createTemplateWithOccurrences(
+        template: TaskTemplate,
+        occurrences: List<TaskOccurrence>,
     ) = withContext(dispatchers.io) {
         database.withTransaction {
             taskDao.insertTemplate(template.toEntity())
-            if (initialOccurrence != null) {
-                taskDao.insertOccurrence(initialOccurrence.toEntity())
+            if (occurrences.isNotEmpty()) {
+                taskDao.insertOccurrencesIgnore(occurrences.map { it.toEntity() })
             }
         }
     }
 
     override suspend fun updateTemplate(template: TaskTemplate) = withContext(dispatchers.io) {
         taskDao.updateTemplate(template.toEntity())
+    }
+
+    override suspend fun updateTemplateAndReconcileOccurrences(
+        template: TaskTemplate,
+        toUpdate: List<TaskOccurrence>,
+        toInsert: List<TaskOccurrence>,
+    ) = withContext(dispatchers.io) {
+        database.withTransaction {
+            taskDao.updateTemplate(template.toEntity())
+            if (toUpdate.isNotEmpty()) {
+                taskDao.updateOccurrences(toUpdate.map { it.toEntity() })
+            }
+            if (toInsert.isNotEmpty()) {
+                taskDao.insertOccurrencesIgnore(toInsert.map { it.toEntity() })
+            }
+        }
     }
 
     override suspend fun setTemplateActive(id: String, isActive: Boolean) =
@@ -111,10 +139,40 @@ class LocalTaskRepository(
         Unit
     }
 
+    override suspend fun archiveTemplateAndReconcileOccurrences(
+        id: String,
+        toUpdate: List<TaskOccurrence>,
+    ) = withContext(dispatchers.io) {
+        val now = timeProvider.currentTimeMillis()
+        database.withTransaction {
+            taskDao.archiveTemplate(id = id, archivedAt = now, updatedAt = now)
+            if (toUpdate.isNotEmpty()) {
+                taskDao.updateOccurrences(toUpdate.map { it.toEntity() })
+            }
+        }
+    }
+
     override suspend fun restoreTemplate(id: String) = withContext(dispatchers.io) {
         val now = timeProvider.currentTimeMillis()
         taskDao.restoreTemplate(id = id, updatedAt = now)
         Unit
+    }
+
+    override suspend fun restoreTemplateAndReconcileOccurrences(
+        id: String,
+        toUpdate: List<TaskOccurrence>,
+        toInsert: List<TaskOccurrence>,
+    ) = withContext(dispatchers.io) {
+        val now = timeProvider.currentTimeMillis()
+        database.withTransaction {
+            taskDao.restoreTemplate(id = id, updatedAt = now)
+            if (toUpdate.isNotEmpty()) {
+                taskDao.updateOccurrences(toUpdate.map { it.toEntity() })
+            }
+            if (toInsert.isNotEmpty()) {
+                taskDao.insertOccurrencesIgnore(toInsert.map { it.toEntity() })
+            }
+        }
     }
 
     override fun observeAllOccurrences(): Flow<List<TaskOccurrence>> =
@@ -139,6 +197,13 @@ class LocalTaskRepository(
     override suspend fun createOccurrence(occurrence: TaskOccurrence) =
         withContext(dispatchers.io) {
             taskDao.insertOccurrence(occurrence.toEntity())
+        }
+
+    override suspend fun insertOccurrencesIgnore(occurrences: List<TaskOccurrence>): Int =
+        withContext(dispatchers.io) {
+            if (occurrences.isEmpty()) return@withContext 0
+            taskDao.insertOccurrencesIgnore(occurrences.map { it.toEntity() })
+                .count { rowId -> rowId != -1L }
         }
 
     override suspend fun updateOccurrence(occurrence: TaskOccurrence) =
