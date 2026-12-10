@@ -30,7 +30,10 @@
 - **Soft Deletion / Archival**: Categories, sections, and task templates support `archivedAt` timestamps and `isActive` flags instead of physical row deletion.
 - **Template-to-Occurrence Snapshotting**: `task_occurrences` captures `templateTitleSnapshot`, `measurementTypeSnapshot`, `measurementTargetSnapshot`, `measurementUnitSnapshot`, and `completionPolicySnapshot` at generation time so editing a template never mutates historical records.
 - **Duplicate Occurrence Prevention**: `occurrenceSlotKey` equals `"PRIMARY"` for regular scheduled occurrences and `"CARRYOVER_<originalOccurrenceId>"` for carried-over occurrences. Combined with the unique index on `(taskTemplateId, scheduledDate, occurrenceSlotKey)`, SQLite prevents duplicate primary occurrences and duplicate carry-over occurrences while still allowing a carried-over item and today's primary item on the same date.
-- **Immutable Points Ledger**: `LedgerDao` exposes only `insertTransaction` (`OnConflictStrategy.ABORT`) and read queries—no `@Update` or `@Delete`. `idempotencyKey` has a unique index.
+- **Immutable Points Ledger (Application + SQLite Trigger Enforcement)**:
+  - *DAO Layer*: `LedgerDao` exposes only `insertTransaction` (`OnConflictStrategy.ABORT`) and read queries—no `@Update` or `@Delete`.
+  - *Database Layer*: `TaskOsDatabase.immutabilityCallback()` installs `BEFORE UPDATE` (`prevent_point_transactions_update`) and `BEFORE DELETE` (`prevent_point_transactions_delete`) SQLite triggers on `point_transactions` during both `onCreate` and `onOpen`, executing `RAISE(ABORT, ...)` so even direct SQL `UPDATE` or `DELETE` statements are rejected at the SQLite engine level while `INSERT` and `idempotencyKey` uniqueness remain active.
+  - *Verification*: Verified by `TaskOsDatabaseTest` (`direct SQL UPDATE and DELETE on point_transactions are rejected by SQLite triggers while INSERT remains supported`, `persistent database attaches immutability triggers on open without breaking atomic transactions`, and `transaction rollback restores occurrence and completion if ledger insert fails`).
 - **Atomic Completion Transactions**: `LocalTaskRepository.recordCompletionAndLedgerAtomic` uses Room's `withTransaction` so occurrence state updates, completion inserts, and point ledger inserts either all commit or all roll back together.
 
 ## 4. Non-Destructive Migration Strategy

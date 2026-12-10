@@ -2,6 +2,7 @@ package com.example.data.local
 
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
+import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.common.AppDispatchers
@@ -88,9 +89,7 @@ class TaskOsDatabaseTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        db = Room.inMemoryDatabaseBuilder(context, TaskOsDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
+        db = TaskOsDatabase.buildInMemory(context, allowMainThreadQueries = true)
         categoryRepo = LocalCategoryRepository(db.categoryDao(), testDispatchers, testTimeProvider)
         taskRepo = LocalTaskRepository(db, db.taskDao(), db.ledgerDao(), testDispatchers, testTimeProvider)
         ledgerRepo = LocalLedgerRepository(db.ledgerDao(), testDispatchers)
@@ -423,6 +422,130 @@ class TaskOsDatabaseTest {
         assertEquals(OccurrenceStatus.PENDING, taskRepo.getOccurrenceById(occ2.id)?.status)
         assertNull(taskRepo.getCompletionForOccurrence(occ2.id))
         assertEquals(50L, ledgerRepo.getTotalPoints())
+    }
+
+    @Test
+    fun `direct SQL UPDATE and DELETE on point_transactions are rejected by SQLite triggers while INSERT remains supported`() = runTest {
+        val cat = sampleCategory("cat_ledger", "Ledger Audit")
+        categoryRepo.createCategory(cat)
+        val tpl = sampleTemplate("tpl_ledger", cat.id, title = "Audit Task")
+        taskRepo.createTemplate(tpl)
+        val occ = sampleOccurrence("occ_ledger_1", tpl, "2026-12-10")
+        taskRepo.createOccurrence(occ)
+
+        // INSERT via repository and direct SQL must succeed
+        ledgerRepo.appendTransaction(
+            PointTransaction(
+                id = "tx_audit_1",
+                occurrenceId = occ.id,
+                transactionType = PointTransactionType.TASK_COMPLETION,
+                points = 100,
+                reason = "Completed on time",
+                idempotencyKey = "audit:1",
+                createdAt = fakeNow,
+            ),
+        )
+
+        val writableDb = db.openHelper.writableDatabase
+        writableDb.execSQL(
+            """
+            INSERT INTO point_transactions (id, localProfileId, occurrenceId, transactionType, points, reason, idempotencyKey, createdAt)
+            VALUES ('tx_audit_2', 'local_default', '${occ.id}', 'STREAK_BONUS', 25, 'Direct SQL insert', 'audit:2', $fakeNow)
+            """.trimIndent(),
+        )
+        assertEquals(125L, ledgerRepo.getTotalPoints())
+
+        // Direct SQL UPDATE must fail via trigger
+        try {
+            writableDb.execSQL("UPDATE point_transactions SET points = 9999 WHERE id = 'tx_audit_1'")
+            fail("Expected SQLiteException when updating immutable point_transactions row")
+        } catch (expected: SQLiteException) {
+            assertTrue(expected.message?.contains("immutable") == true)
+        }
+
+        // Direct SQL DELETE must fail via trigger
+        try {
+            writableDb.execSQL("DELETE FROM point_transactions WHERE id = 'tx_audit_1'")
+            fail("Expected SQLiteException when deleting immutable point_transactions row")
+        } catch (expected: SQLiteException) {
+            assertTrue(expected.message?.contains("immutable") == true)
+        }
+
+        // Verify original rows and total points are untouched
+        assertEquals(100, db.ledgerDao().getTransactionById("tx_audit_1")?.points)
+        assertEquals(125L, ledgerRepo.getTotalPoints())
+    }
+
+    @Test
+    fun `persistent database attaches immutability triggers on open without breaking atomic transactions`() = runTest {
+        val dbFile = File(context.filesDir, "test_ledger_triggers_persistent.db")
+        if (dbFile.exists()) dbFile.delete()
+
+        val persistentDb = Room.databaseBuilder(context, TaskOsDatabase::class.java, dbFile.name)
+            .addCallback(TaskOsDatabase.immutabilityCallback())
+            .allowMainThreadQueries()
+            .build()
+
+        val catRepo = LocalCategoryRepository(persistentDb.categoryDao(), testDispatchers, testTimeProvider)
+        val tRepo = LocalTaskRepository(persistentDb, persistentDb.taskDao(), persistentDb.ledgerDao(), testDispatchers, testTimeProvider)
+        val lRepo = LocalLedgerRepository(persistentDb.ledgerDao(), testDispatchers)
+
+        val cat = sampleCategory("cat_p", "Persistent")
+        catRepo.createCategory(cat)
+        val tpl = sampleTemplate("tpl_p", cat.id, title = "Persistent Task")
+        tRepo.createTemplate(tpl)
+        val occ = sampleOccurrence("occ_p1", tpl, "2026-12-10")
+        tRepo.createOccurrence(occ)
+
+        tRepo.recordCompletionAndLedgerAtomic(
+            updatedOccurrence = occ.copy(status = OccurrenceStatus.COMPLETED, completedAt = fakeNow),
+            completion = TaskCompletion(
+                id = "comp_p1",
+                occurrenceId = occ.id,
+                completionStatus = CompletionStatus.COMPLETED_ON_TIME,
+                completedAt = fakeNow,
+                measurementValue = 1.0,
+                createdAt = fakeNow,
+            ),
+            pointTransaction = PointTransaction(
+                id = "tx_p1",
+                occurrenceId = occ.id,
+                transactionType = PointTransactionType.TASK_COMPLETION,
+                points = 100,
+                reason = "Atomic insert",
+                idempotencyKey = "persistent:1",
+                createdAt = fakeNow,
+            ),
+        )
+        persistentDb.close()
+
+        // Reopen existing DB and confirm onOpen ensures triggers stay enforced
+        val reopenedDb = Room.databaseBuilder(context, TaskOsDatabase::class.java, dbFile.name)
+            .addCallback(TaskOsDatabase.immutabilityCallback())
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            reopenedDb.openHelper.writableDatabase.execSQL(
+                "UPDATE point_transactions SET reason = 'Tampered' WHERE id = 'tx_p1'",
+            )
+            fail("Expected SQLiteException on UPDATE after reopen")
+        } catch (expected: SQLiteException) {
+            assertTrue(expected.message?.contains("immutable") == true)
+        }
+
+        try {
+            reopenedDb.openHelper.writableDatabase.execSQL(
+                "DELETE FROM point_transactions",
+            )
+            fail("Expected SQLiteException on DELETE after reopen")
+        } catch (expected: SQLiteException) {
+            assertTrue(expected.message?.contains("immutable") == true)
+        }
+
+        assertEquals(100L, reopenedDb.ledgerDao().getTotalPoints(DEFAULT_LOCAL_PROFILE_ID))
+        reopenedDb.close()
+        dbFile.delete()
     }
 
     @Test

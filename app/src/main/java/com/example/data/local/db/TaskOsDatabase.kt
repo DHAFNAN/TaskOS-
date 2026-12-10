@@ -57,6 +57,39 @@ abstract class TaskOsDatabase : RoomDatabase() {
     abstract fun backupMetadataDao(): BackupMetadataDao
 
     companion object {
+        private const val TRIGGER_PREVENT_POINT_UPDATE = """
+            CREATE TRIGGER IF NOT EXISTS prevent_point_transactions_update
+            BEFORE UPDATE ON point_transactions
+            BEGIN
+                SELECT RAISE(ABORT, 'point_transactions is immutable: UPDATE is prohibited');
+            END
+        """
+
+        private const val TRIGGER_PREVENT_POINT_DELETE = """
+            CREATE TRIGGER IF NOT EXISTS prevent_point_transactions_delete
+            BEFORE DELETE ON point_transactions
+            BEGIN
+                SELECT RAISE(ABORT, 'point_transactions is immutable: DELETE is prohibited');
+            END
+        """
+
+        fun immutabilityCallback(): Callback = object : Callback() {
+            override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                super.onCreate(db)
+                ensureLedgerImmutabilityTriggers(db)
+            }
+
+            override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                super.onOpen(db)
+                ensureLedgerImmutabilityTriggers(db)
+            }
+        }
+
+        fun ensureLedgerImmutabilityTriggers(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(TRIGGER_PREVENT_POINT_UPDATE)
+            db.execSQL(TRIGGER_PREVENT_POINT_DELETE)
+        }
+
         fun buildPersistent(context: Context): TaskOsDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -64,6 +97,19 @@ abstract class TaskOsDatabase : RoomDatabase() {
                 DatabaseContract.DATABASE_NAME,
             )
                 .addMigrations(*TaskOsDatabaseMigrations.ALL_MIGRATIONS)
+                .addCallback(immutabilityCallback())
+                .build()
+        }
+
+        fun buildInMemory(context: Context, allowMainThreadQueries: Boolean = false): TaskOsDatabase {
+            return Room.inMemoryDatabaseBuilder(
+                context.applicationContext,
+                TaskOsDatabase::class.java,
+            )
+                .apply {
+                    if (allowMainThreadQueries) allowMainThreadQueries()
+                }
+                .addCallback(immutabilityCallback())
                 .build()
         }
     }
