@@ -30,23 +30,28 @@ app/src/main/java/com/example/
 │   └── usecases/        # Business use cases
 └── features/
     ├── analytics/       # Productivity trends (M6)
+    ├── archive/         # Archived tasks & categories with non-destructive restore (M2)
     ├── backup/          # Manual & scheduled backup/restore UI (M7)
     ├── calendar/        # Scheduled windows & timeline (M3)
-    ├── categories/      # Categories & sections (M2)
-    ├── dashboard/       # Today hub & quick overview
+    ├── categories/      # Category & optional section management + details (M2)
+    ├── dashboard/       # Today hub backed by real Room occurrences & categories (M2)
     ├── rankings/        # Ranks, points ledger & achievements (M5)
     ├── settings/        # Theme, preferences & policies
     ├── streaks/         # Task, category & overall streaks (M5)
-    └── tasks/           # Task templates, occurrences & measurements (M2-M4)
+    └── tasks/           # Task list, search/filter/sort, TaskDetail & TaskEditor (M2-M4)
 docs/
 ├── ARCHITECTURE.md
+├── DATABASE.md
+├── DATA_MODEL.md
 └── MILESTONES.md
 ```
 
 ## Milestone Status
 
-- **M0 — Project Foundation & Architecture**: Complete (awaiting review)
-- **M1–M8**: Planned incrementally (see `docs/MILESTONES.md`).
+- **M0 — Project Foundation & Architecture**: Complete
+- **M1 — Local Database & Core Data Models**: Complete (schema v1 + immutable ledger triggers)
+- **M2 — Task & Category Management**: Complete (schema v2, categories, optional sections, task CRUD, archive/restore, dashboard Room integration)
+- **M3–M8**: Planned incrementally (see `docs/MILESTONES.md`).
 
 ## Build & Verification
 

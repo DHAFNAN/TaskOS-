@@ -23,15 +23,21 @@ interface CategoryRepository : TaskOsRepository {
     fun observeActiveCategories(): Flow<List<Category>>
     fun observeAllCategories(): Flow<List<Category>>
     suspend fun getCategoryById(id: String): Category?
+    suspend fun getCategoryByNormalizedName(name: String): Category?
     suspend fun createCategory(category: Category)
     suspend fun updateCategory(category: Category)
     suspend fun archiveCategory(id: String)
     suspend fun unarchiveCategory(id: String)
 
     fun observeActiveSections(categoryId: String): Flow<List<Section>>
+    fun observeAllActiveSections(): Flow<List<Section>>
     suspend fun getSectionById(id: String): Section?
+    suspend fun getSectionByNormalizedName(categoryId: String, name: String): Section?
     suspend fun createSection(section: Section)
+    suspend fun updateSection(section: Section)
+    suspend fun reorderSections(orderedSections: List<Section>)
     suspend fun archiveSection(id: String)
+    suspend fun unarchiveSection(id: String)
 
     suspend fun upsertCategoryScoringConfig(config: CategoryScoringConfig)
     suspend fun getCategoryScoringConfig(categoryId: String): CategoryScoringConfig?
@@ -43,14 +49,26 @@ interface TaskRepository : TaskOsRepository {
     suspend fun createMeasurementUnit(unit: MeasurementUnit)
     suspend fun getMeasurementUnitById(id: String): MeasurementUnit?
 
+    fun observeAllTemplates(): Flow<List<TaskTemplate>>
     fun observeActiveTemplates(): Flow<List<TaskTemplate>>
+    fun observeArchivedTemplates(): Flow<List<TaskTemplate>>
     fun observeActiveTemplatesByCategory(categoryId: String): Flow<List<TaskTemplate>>
     suspend fun getTemplateById(id: String): TaskTemplate?
     suspend fun createTemplate(template: TaskTemplate)
+    suspend fun createTemplateWithOptionalOccurrence(
+        template: TaskTemplate,
+        initialOccurrence: TaskOccurrence?,
+    )
     suspend fun updateTemplate(template: TaskTemplate)
     suspend fun setTemplateActive(id: String, isActive: Boolean)
+    suspend fun updateTemplatePriority(
+        id: String,
+        priority: com.example.domain.models.TaskPriority,
+    )
     suspend fun archiveTemplate(id: String)
+    suspend fun restoreTemplate(id: String)
 
+    fun observeAllOccurrences(): Flow<List<TaskOccurrence>>
     fun observeOccurrencesForTemplate(templateId: String): Flow<List<TaskOccurrence>>
     fun observeOccurrencesForDate(scheduledDate: String): Flow<List<TaskOccurrence>>
     suspend fun getOccurrencesForTemplate(templateId: String): List<TaskOccurrence>

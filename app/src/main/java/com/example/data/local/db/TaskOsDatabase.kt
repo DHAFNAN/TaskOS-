@@ -43,7 +43,7 @@ import com.example.data.local.entity.UserSettingsEntity
         AchievementEntity::class,
         BackupMetadataEntity::class,
     ],
-    version = DatabaseContract.INITIAL_SCHEMA_VERSION,
+    version = DatabaseContract.CURRENT_SCHEMA_VERSION,
     exportSchema = true,
 )
 @TypeConverters(TaskOsConverters::class)

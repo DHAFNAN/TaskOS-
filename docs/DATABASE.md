@@ -3,7 +3,7 @@
 ## 1. Engine & Configuration
 
 - **Storage Engine**: Room (`2.7.0`) + SQLite (`taskos.db`), processed via KSP (`room.schemaLocation` exported to `app/schemas/`).
-- **Schema Version**: `1` (`DatabaseContract.INITIAL_SCHEMA_VERSION`).
+- **Schema Version**: `2` (`DatabaseContract.CURRENT_SCHEMA_VERSION`, upgraded non-destructively from `INITIAL_SCHEMA_VERSION = 1`).
 - **Offline-First**: All entities, ledger transactions, streaks, ranks, settings, and backup metadata reside locally on-device with zero remote database dependencies.
 
 ## 2. Schema Summary (13 Tables)
@@ -14,7 +14,7 @@
 | `sections` | Sub-groups inside a category | PK `id`; FK `categoryId -> categories(id)` (`RESTRICT`); unique `(categoryId, name)` |
 | `category_scoring_configs` | Optional per-category scoring overrides | PK/FK `categoryId -> categories(id)` (`CASCADE`) |
 | `measurement_units` | Built-in and user-defined measurement units | PK `id`; unique `name` |
-| `task_templates` | Reusable task definitions & recurrence rules | PK `id`; FKs `categoryId` (`RESTRICT`), `sectionId` (`SET_NULL`), `measurementUnitId` (`SET_NULL`) |
+| `task_templates` | Reusable task definitions, recurrence, carry-over, scoring & reminder overrides (`customReminderPreferences` added in v2) | PK `id`; FKs `categoryId` (`RESTRICT`), `sectionId` (`SET_NULL`), `measurementUnitId` (`SET_NULL`) |
 | `task_occurrences` | Individual scheduled/carried-over instances | PK `id`; FKs `taskTemplateId` (`RESTRICT`), `categoryId` (`RESTRICT`), `originalOccurrenceId` (`SET_NULL`); **unique** `(taskTemplateId, scheduledDate, occurrenceSlotKey)` |
 | `task_completions` | Authoritative completion record per occurrence | PK `id`; FK `occurrenceId` (`RESTRICT`); **unique** `occurrenceId` |
 | `point_transactions` | Immutable append-only points ledger | PK `id`; FK `occurrenceId` (`RESTRICT`); **unique** `idempotencyKey` |
@@ -35,12 +35,15 @@
   - *Database Layer*: `TaskOsDatabase.immutabilityCallback()` installs `BEFORE UPDATE` (`prevent_point_transactions_update`) and `BEFORE DELETE` (`prevent_point_transactions_delete`) SQLite triggers on `point_transactions` during both `onCreate` and `onOpen`, executing `RAISE(ABORT, ...)` so even direct SQL `UPDATE` or `DELETE` statements are rejected at the SQLite engine level while `INSERT` and `idempotencyKey` uniqueness remain active.
   - *Verification*: Verified by `TaskOsDatabaseTest` (`direct SQL UPDATE and DELETE on point_transactions are rejected by SQLite triggers while INSERT remains supported`, `persistent database attaches immutability triggers on open without breaking atomic transactions`, and `transaction rollback restores occurrence and completion if ledger insert fails`).
 - **Atomic Completion Transactions**: `LocalTaskRepository.recordCompletionAndLedgerAtomic` uses Room's `withTransaction` so occurrence state updates, completion inserts, and point ledger inserts either all commit or all roll back together.
+- **Transactional Section Reordering & Template+Occurrence Creation**: `LocalCategoryRepository.reorderSections` and `LocalTaskRepository.createTemplateWithOptionalOccurrence` run inside `database.withTransaction`.
 
 ## 4. Non-Destructive Migration Strategy
 
 - `TaskOsDatabase.buildPersistent` attaches `TaskOsDatabaseMigrations.ALL_MIGRATIONS` and **never** calls `fallbackToDestructiveMigration()`.
+- **Applied Migrations**:
+  - `MIGRATION_1_2` (Milestone 2): `ALTER TABLE task_templates ADD COLUMN customReminderPreferences TEXT DEFAULT NULL`. Preserves all v1 categories, sections, templates, occurrences, completions, and ledger transactions. Verified in `TaskOsDatabaseMigrationTest`.
 - Every future schema bump must:
-  1. Increment `DatabaseContract.INITIAL_SCHEMA_VERSION` (or `CURRENT_SCHEMA_VERSION`).
+  1. Increment `DatabaseContract.CURRENT_SCHEMA_VERSION`.
   2. Export the new JSON schema via KSP into `app/schemas/`.
   3. Add an explicit `Migration(old, new)` object to `TaskOsDatabaseMigrations.ALL_MIGRATIONS`.
   4. Add a corresponding regression test in `TaskOsDatabaseMigrationTest` verifying existing user data survives intact.

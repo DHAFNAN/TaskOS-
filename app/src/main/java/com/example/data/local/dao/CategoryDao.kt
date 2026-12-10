@@ -22,6 +22,9 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
     suspend fun getCategoryById(id: String): CategoryEntity?
 
+    @Query("SELECT * FROM categories WHERE LOWER(TRIM(name)) = LOWER(TRIM(:name)) LIMIT 1")
+    suspend fun getCategoryByNormalizedName(name: String): CategoryEntity?
+
     @Query("SELECT * FROM categories WHERE archivedAt IS NULL ORDER BY name ASC")
     fun observeActiveCategories(): Flow<List<CategoryEntity>>
 
@@ -40,14 +43,26 @@ interface CategoryDao {
     @Update
     suspend fun updateSection(section: SectionEntity)
 
+    @Update
+    suspend fun updateSections(sections: List<SectionEntity>)
+
     @Query("SELECT * FROM sections WHERE categoryId = :categoryId AND archivedAt IS NULL ORDER BY sortOrder ASC, name ASC")
     fun observeActiveSectionsForCategory(categoryId: String): Flow<List<SectionEntity>>
+
+    @Query("SELECT * FROM sections WHERE archivedAt IS NULL ORDER BY sortOrder ASC, name ASC")
+    fun observeAllActiveSections(): Flow<List<SectionEntity>>
 
     @Query("SELECT * FROM sections WHERE id = :id LIMIT 1")
     suspend fun getSectionById(id: String): SectionEntity?
 
+    @Query("SELECT * FROM sections WHERE categoryId = :categoryId AND LOWER(TRIM(name)) = LOWER(TRIM(:name)) LIMIT 1")
+    suspend fun getSectionByNormalizedName(categoryId: String, name: String): SectionEntity?
+
     @Query("UPDATE sections SET archivedAt = :archivedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun archiveSection(id: String, archivedAt: Long, updatedAt: Long): Int
+
+    @Query("UPDATE sections SET archivedAt = NULL, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun unarchiveSection(id: String, updatedAt: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCategoryScoringConfig(config: CategoryScoringConfigEntity)

@@ -1,0 +1,215 @@
+package com.example.features.tasks
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.core.common.TimeProvider
+import com.example.domain.models.Category
+import com.example.domain.models.MeasurementType
+import com.example.domain.models.MeasurementUnit
+import com.example.domain.models.Section
+import com.example.domain.repository.CategoryRepository
+import com.example.domain.repository.TaskRepository
+import com.example.domain.usecases.DomainResult
+import com.example.domain.usecases.SaveTaskUseCase
+import com.example.domain.usecases.TaskDraft
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class TaskEditorUiState(
+    val isLoading: Boolean = true,
+    val isEditMode: Boolean = false,
+    val draft: TaskDraft = TaskDraft(),
+    val categories: List<Category> = emptyList(),
+    val availableSections: List<Section> = emptyList(),
+    val measurementUnits: List<MeasurementUnit> = emptyList(),
+    val fieldErrors: Map<String, String> = emptyMap(),
+    val isSaving: Boolean = false,
+    val isSaved: Boolean = false,
+)
+
+class TaskEditorViewModel(
+    private val templateId: String?,
+    private val initialCategoryId: String?,
+    private val taskRepository: TaskRepository,
+    categoryRepository: CategoryRepository,
+    private val saveTaskUseCase: SaveTaskUseCase,
+    private val timeProvider: TimeProvider,
+) : ViewModel() {
+
+    private val draftState = MutableStateFlow(
+        TaskDraft(
+            templateId = templateId,
+            categoryId = initialCategoryId.orEmpty(),
+            timezoneId = timeProvider.currentTimeZoneId(),
+        ),
+    )
+    private val errorsState = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val statusState = MutableStateFlow(Triple(true, false, false)) // loading, saving, saved
+
+    init {
+        viewModelScope.launch {
+            taskRepository.ensureBuiltInMeasurementUnits()
+            if (templateId != null) {
+                val existing = taskRepository.getTemplateById(templateId)
+                if (existing != null) {
+                    draftState.value = TaskDraft(
+                        templateId = existing.id,
+                        title = existing.title,
+                        description = existing.description,
+                        categoryId = existing.categoryId,
+                        sectionId = existing.sectionId,
+                        priority = existing.priority,
+                        measurementType = existing.measurementType,
+                        measurementTargetInput = existing.measurementTarget?.let {
+                            if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+                        }.orEmpty(),
+                        measurementUnit = existing.measurementUnit.orEmpty(),
+                        measurementUnitId = existing.measurementUnitId,
+                        completionPolicy = existing.completionPolicy,
+                        scheduledDate = "", // Template edits never rewrite historical occurrences
+                        scheduledStartTime = existing.scheduledStartTime.orEmpty(),
+                        scheduledEndTime = existing.scheduledEndTime.orEmpty(),
+                        timezoneId = existing.timezoneId,
+                        recurrenceType = existing.recurrenceType,
+                        carryOverOverride = existing.carryOverOverride,
+                        carryOverExpirationHoursInput = existing.carryOverExpirationHours?.toString().orEmpty(),
+                        customScoringEnabled = existing.customScoringConfiguration != null,
+                        onTimePointsInput = (existing.customScoringConfiguration?.onTimePoints ?: 100).toString(),
+                        latePointsInput = (existing.customScoringConfiguration?.lateCompletionPoints ?: 60).toString(),
+                        sameDayPointsInput = (existing.customScoringConfiguration?.sameDayPoints ?: 40).toString(),
+                        missedPenaltyInput = (existing.customScoringConfiguration?.missedPenaltyPoints ?: 0).toString(),
+                        customReminderEnabled = existing.customReminderPreferences != null,
+                        remindersEnabled = existing.customReminderPreferences?.remindersEnabled ?: true,
+                        startReminderMinutesInput = (existing.customReminderPreferences?.defaultStartReminderMinutesBefore ?: 15).toString(),
+                        deadlineReminderMinutesInput = (existing.customReminderPreferences?.defaultDeadlineReminderMinutesBefore ?: 30).toString(),
+                    )
+                }
+            }
+            statusState.update { Triple(false, it.second, it.third) }
+        }
+    }
+
+    val uiState: StateFlow<TaskEditorUiState> = combine(
+        categoryRepository.observeActiveCategories(),
+        categoryRepository.observeAllActiveSections(),
+        taskRepository.observeMeasurementUnits(),
+        draftState,
+        combine(errorsState, statusState) { errors, status -> errors to status },
+    ) { categories, sections, units, draft, (errors, status) ->
+        val resolvedCategoryId = when {
+            draft.categoryId.isNotBlank() -> draft.categoryId
+            categories.size == 1 && templateId == null -> categories.first().id
+            else -> draft.categoryId
+        }
+        val activeDraft = if (resolvedCategoryId != draft.categoryId) {
+            draft.copy(categoryId = resolvedCategoryId)
+        } else {
+            draft
+        }
+        TaskEditorUiState(
+            isLoading = status.first,
+            isEditMode = templateId != null,
+            draft = activeDraft,
+            categories = categories,
+            availableSections = sections.filter { it.categoryId == activeDraft.categoryId },
+            measurementUnits = units,
+            fieldErrors = errors,
+            isSaving = status.second,
+            isSaved = status.third,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = TaskEditorUiState(isLoading = true, isEditMode = templateId != null),
+    )
+
+    fun updateDraft(transform: (TaskDraft) -> TaskDraft) {
+        draftState.update(transform)
+        errorsState.value = emptyMap()
+    }
+
+    fun selectCategory(categoryId: String) {
+        draftState.update {
+            val sectionStillValid = it.categoryId == categoryId
+            it.copy(
+                categoryId = categoryId,
+                sectionId = if (sectionStillValid) it.sectionId else null,
+            )
+        }
+        errorsState.value = emptyMap()
+    }
+
+    fun createCustomUnit(name: String, symbol: String) {
+        val cleanName = name.trim()
+        val cleanSymbol = symbol.trim().ifEmpty { cleanName }
+        if (cleanName.isEmpty()) return
+        viewModelScope.launch {
+            val unit = MeasurementUnit(
+                id = UUID.randomUUID().toString(),
+                name = cleanName,
+                symbol = cleanSymbol,
+                measurementType = MeasurementType.QUANTITY,
+                isBuiltIn = false,
+                createdAt = timeProvider.currentTimeMillis(),
+            )
+            runCatching {
+                taskRepository.createMeasurementUnit(unit)
+            }.onSuccess {
+                draftState.update {
+                    it.copy(
+                        measurementUnit = unit.symbol,
+                        measurementUnitId = unit.id,
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveTask() {
+        val currentDraft = uiState.value.draft
+        if (statusState.value.second) return
+        statusState.update { Triple(it.first, true, false) }
+        viewModelScope.launch {
+            when (val result = saveTaskUseCase(currentDraft)) {
+                is DomainResult.Success -> {
+                    errorsState.value = emptyMap()
+                    statusState.update { Triple(false, false, true) }
+                }
+                is DomainResult.ValidationError -> {
+                    errorsState.value = result.errors
+                    statusState.update { Triple(false, false, false) }
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun provideFactory(
+            templateId: String?,
+            initialCategoryId: String?,
+            taskRepository: TaskRepository,
+            categoryRepository: CategoryRepository,
+            saveTaskUseCase: SaveTaskUseCase,
+            timeProvider: TimeProvider,
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return TaskEditorViewModel(
+                    templateId = templateId,
+                    initialCategoryId = initialCategoryId,
+                    taskRepository = taskRepository,
+                    categoryRepository = categoryRepository,
+                    saveTaskUseCase = saveTaskUseCase,
+                    timeProvider = timeProvider,
+                ) as T
+            }
+        }
+    }
+}

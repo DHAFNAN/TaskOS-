@@ -39,8 +39,14 @@ interface TaskDao {
     @Query("SELECT * FROM task_templates WHERE id = :id LIMIT 1")
     suspend fun getTemplateById(id: String): TaskTemplateEntity?
 
+    @Query("SELECT * FROM task_templates ORDER BY createdAt DESC")
+    fun observeAllTemplates(): Flow<List<TaskTemplateEntity>>
+
     @Query("SELECT * FROM task_templates WHERE archivedAt IS NULL ORDER BY createdAt DESC")
     fun observeActiveTemplates(): Flow<List<TaskTemplateEntity>>
+
+    @Query("SELECT * FROM task_templates WHERE archivedAt IS NOT NULL ORDER BY archivedAt DESC")
+    fun observeArchivedTemplates(): Flow<List<TaskTemplateEntity>>
 
     @Query("SELECT * FROM task_templates WHERE categoryId = :categoryId AND archivedAt IS NULL ORDER BY title ASC")
     fun observeActiveTemplatesByCategory(categoryId: String): Flow<List<TaskTemplateEntity>>
@@ -48,8 +54,18 @@ interface TaskDao {
     @Query("UPDATE task_templates SET isActive = :isActive, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setTemplateActive(id: String, isActive: Boolean, updatedAt: Long): Int
 
+    @Query("UPDATE task_templates SET priority = :priority, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateTemplatePriority(
+        id: String,
+        priority: com.example.domain.models.TaskPriority,
+        updatedAt: Long,
+    ): Int
+
     @Query("UPDATE task_templates SET archivedAt = :archivedAt, isActive = 0, updatedAt = :updatedAt WHERE id = :id")
     suspend fun archiveTemplate(id: String, archivedAt: Long, updatedAt: Long): Int
+
+    @Query("UPDATE task_templates SET archivedAt = NULL, isActive = 1, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun restoreTemplate(id: String, updatedAt: Long): Int
 
     @Query("DELETE FROM task_templates WHERE id = :id")
     suspend fun deleteTemplateById(id: String): Int
@@ -64,6 +80,9 @@ interface TaskDao {
 
     @Query("SELECT * FROM task_occurrences WHERE id = :id LIMIT 1")
     suspend fun getOccurrenceById(id: String): TaskOccurrenceEntity?
+
+    @Query("SELECT * FROM task_occurrences ORDER BY scheduledDate ASC, scheduledStartAt ASC, createdAt ASC")
+    fun observeAllOccurrences(): Flow<List<TaskOccurrenceEntity>>
 
     @Query("SELECT * FROM task_occurrences WHERE taskTemplateId = :templateId ORDER BY scheduledDate ASC, createdAt ASC")
     fun observeOccurrencesForTemplate(templateId: String): Flow<List<TaskOccurrenceEntity>>

@@ -24,6 +24,18 @@ import com.example.domain.repository.GamificationRepository
 import com.example.domain.repository.LedgerRepository
 import com.example.domain.repository.TaskRepository
 import com.example.domain.repository.UserSettingsRepository
+import com.example.domain.usecases.ArchiveCategoryUseCase
+import com.example.domain.usecases.ArchiveSectionUseCase
+import com.example.domain.usecases.ArchiveTaskUseCase
+import com.example.domain.usecases.BuildDashboardSnapshotUseCase
+import com.example.domain.usecases.FilterAndSortTasksUseCase
+import com.example.domain.usecases.ReorderSectionsUseCase
+import com.example.domain.usecases.RestoreCategoryUseCase
+import com.example.domain.usecases.RestoreTaskUseCase
+import com.example.domain.usecases.SaveCategoryUseCase
+import com.example.domain.usecases.SaveSectionUseCase
+import com.example.domain.usecases.SaveTaskUseCase
+import com.example.domain.usecases.UpdateTaskPriorityUseCase
 
 interface AppContainer {
     val dispatchers: AppDispatchers
@@ -43,6 +55,20 @@ interface AppContainer {
     val gamificationRepository: GamificationRepository
     val userSettingsRepository: UserSettingsRepository
     val backupMetadataRepository: BackupMetadataRepository
+
+    // Milestone 2 Use Cases
+    val saveCategoryUseCase: SaveCategoryUseCase
+    val archiveCategoryUseCase: ArchiveCategoryUseCase
+    val restoreCategoryUseCase: RestoreCategoryUseCase
+    val saveSectionUseCase: SaveSectionUseCase
+    val reorderSectionsUseCase: ReorderSectionsUseCase
+    val archiveSectionUseCase: ArchiveSectionUseCase
+    val saveTaskUseCase: SaveTaskUseCase
+    val archiveTaskUseCase: ArchiveTaskUseCase
+    val restoreTaskUseCase: RestoreTaskUseCase
+    val updateTaskPriorityUseCase: UpdateTaskPriorityUseCase
+    val filterAndSortTasksUseCase: FilterAndSortTasksUseCase
+    val buildDashboardSnapshotUseCase: BuildDashboardSnapshotUseCase
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -63,7 +89,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val backupMetadataDao: BackupMetadataDao by lazy { database.backupMetadataDao() }
 
     override val categoryRepository: CategoryRepository by lazy {
-        LocalCategoryRepository(categoryDao, dispatchers, timeProvider)
+        LocalCategoryRepository(categoryDao, dispatchers, timeProvider, database)
     }
 
     override val taskRepository: TaskRepository by lazy {
@@ -84,5 +110,53 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val backupMetadataRepository: BackupMetadataRepository by lazy {
         LocalBackupMetadataRepository(backupMetadataDao, dispatchers)
+    }
+
+    override val saveCategoryUseCase: SaveCategoryUseCase by lazy {
+        SaveCategoryUseCase(categoryRepository, timeProvider)
+    }
+
+    override val archiveCategoryUseCase: ArchiveCategoryUseCase by lazy {
+        ArchiveCategoryUseCase(categoryRepository)
+    }
+
+    override val restoreCategoryUseCase: RestoreCategoryUseCase by lazy {
+        RestoreCategoryUseCase(categoryRepository)
+    }
+
+    override val saveSectionUseCase: SaveSectionUseCase by lazy {
+        SaveSectionUseCase(categoryRepository, timeProvider)
+    }
+
+    override val reorderSectionsUseCase: ReorderSectionsUseCase by lazy {
+        ReorderSectionsUseCase(categoryRepository)
+    }
+
+    override val archiveSectionUseCase: ArchiveSectionUseCase by lazy {
+        ArchiveSectionUseCase(categoryRepository)
+    }
+
+    override val saveTaskUseCase: SaveTaskUseCase by lazy {
+        SaveTaskUseCase(taskRepository, categoryRepository, timeProvider)
+    }
+
+    override val archiveTaskUseCase: ArchiveTaskUseCase by lazy {
+        ArchiveTaskUseCase(taskRepository)
+    }
+
+    override val restoreTaskUseCase: RestoreTaskUseCase by lazy {
+        RestoreTaskUseCase(taskRepository)
+    }
+
+    override val updateTaskPriorityUseCase: UpdateTaskPriorityUseCase by lazy {
+        UpdateTaskPriorityUseCase(taskRepository)
+    }
+
+    override val filterAndSortTasksUseCase: FilterAndSortTasksUseCase by lazy {
+        FilterAndSortTasksUseCase()
+    }
+
+    override val buildDashboardSnapshotUseCase: BuildDashboardSnapshotUseCase by lazy {
+        BuildDashboardSnapshotUseCase(timeProvider)
     }
 }

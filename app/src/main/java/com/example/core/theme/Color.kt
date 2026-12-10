@@ -52,3 +52,18 @@ val OnErrorContainerLight = Color(0xFF7F1D1D)
 val ErrorDark = Color(0xFFF87171)
 val ErrorContainerDark = Color(0xFF7F1D1D)
 val OnErrorContainerDark = Color(0xFFFEE2E2)
+
+// Category Accent Swatches (stored as ARGB Long in local DB)
+object CategoryPalette {
+    val swatches: List<Pair<String, Long>> = listOf(
+        "Cobalt" to 0xFF2B4CE0L,
+        "Teal" to 0xFF0D9488L,
+        "Amber" to 0xFFB45309L,
+        "Crimson" to 0xFFDC2626L,
+        "Indigo" to 0xFF4F46E5L,
+        "Emerald" to 0xFF059669L,
+        "Plum" to 0xFF9333EAL,
+        "Slate" to 0xFF475569L,
+    )
+}
+

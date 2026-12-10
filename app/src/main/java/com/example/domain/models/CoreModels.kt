@@ -53,6 +53,7 @@ data class TaskTemplate(
     val carryOverOverride: CarryOverOverride = CarryOverOverride.INHERIT_GLOBAL,
     val carryOverExpirationHours: Int? = null,
     val customScoringConfiguration: ScoringConfiguration? = null,
+    val customReminderPreferences: ReminderPreferences? = null,
     val isActive: Boolean = true,
     val createdAt: Long,
     val updatedAt: Long,

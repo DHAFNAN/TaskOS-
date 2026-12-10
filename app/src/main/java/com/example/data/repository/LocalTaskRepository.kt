@@ -53,8 +53,14 @@ class LocalTaskRepository(
             taskDao.getMeasurementUnitById(id)?.toDomain()
         }
 
+    override fun observeAllTemplates(): Flow<List<TaskTemplate>> =
+        taskDao.observeAllTemplates().map { list -> list.map { it.toDomain() } }
+
     override fun observeActiveTemplates(): Flow<List<TaskTemplate>> =
         taskDao.observeActiveTemplates().map { list -> list.map { it.toDomain() } }
+
+    override fun observeArchivedTemplates(): Flow<List<TaskTemplate>> =
+        taskDao.observeArchivedTemplates().map { list -> list.map { it.toDomain() } }
 
     override fun observeActiveTemplatesByCategory(categoryId: String): Flow<List<TaskTemplate>> =
         taskDao.observeActiveTemplatesByCategory(categoryId).map { list ->
@@ -69,6 +75,18 @@ class LocalTaskRepository(
         taskDao.insertTemplate(template.toEntity())
     }
 
+    override suspend fun createTemplateWithOptionalOccurrence(
+        template: TaskTemplate,
+        initialOccurrence: TaskOccurrence?,
+    ) = withContext(dispatchers.io) {
+        database.withTransaction {
+            taskDao.insertTemplate(template.toEntity())
+            if (initialOccurrence != null) {
+                taskDao.insertOccurrence(initialOccurrence.toEntity())
+            }
+        }
+    }
+
     override suspend fun updateTemplate(template: TaskTemplate) = withContext(dispatchers.io) {
         taskDao.updateTemplate(template.toEntity())
     }
@@ -79,11 +97,28 @@ class LocalTaskRepository(
             Unit
         }
 
+    override suspend fun updateTemplatePriority(
+        id: String,
+        priority: com.example.domain.models.TaskPriority,
+    ) = withContext(dispatchers.io) {
+        taskDao.updateTemplatePriority(id, priority, timeProvider.currentTimeMillis())
+        Unit
+    }
+
     override suspend fun archiveTemplate(id: String) = withContext(dispatchers.io) {
         val now = timeProvider.currentTimeMillis()
         taskDao.archiveTemplate(id = id, archivedAt = now, updatedAt = now)
         Unit
     }
+
+    override suspend fun restoreTemplate(id: String) = withContext(dispatchers.io) {
+        val now = timeProvider.currentTimeMillis()
+        taskDao.restoreTemplate(id = id, updatedAt = now)
+        Unit
+    }
+
+    override fun observeAllOccurrences(): Flow<List<TaskOccurrence>> =
+        taskDao.observeAllOccurrences().map { list -> list.map { it.toDomain() } }
 
     override fun observeOccurrencesForTemplate(templateId: String): Flow<List<TaskOccurrence>> =
         taskDao.observeOccurrencesForTemplate(templateId).map { list -> list.map { it.toDomain() } }

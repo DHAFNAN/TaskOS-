@@ -1,0 +1,426 @@
+package com.example.features.tasks
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.common.ScheduleDateHelper
+import com.example.core.theme.CategoryChip
+import com.example.core.theme.ConfirmActionDialog
+import com.example.core.theme.EmptyStateCard
+import com.example.core.theme.OccurrenceStatusBadge
+import com.example.core.theme.TaskOsSectionHeader
+import com.example.core.theme.TaskOsSpacing
+import com.example.core.theme.TaskOsSurfaceCard
+import com.example.core.theme.TaskPriorityBadge
+import com.example.core.theme.carryOverLabel
+import com.example.core.theme.completionPolicyLabel
+import com.example.core.theme.measurementSummary
+import com.example.core.theme.priorityLabel
+import com.example.core.theme.recurrenceLabel
+import com.example.domain.models.TaskPriority
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TaskDetailScreen(
+    viewModel: TaskDetailViewModel,
+    onEditTask: (String) -> Unit,
+    onOpenCategory: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var confirmArchive by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("screen_task_detail"),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        if (uiState.isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .testTag("task_detail_loading"),
+            )
+        } else if (uiState.template == null) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = TaskOsSpacing.maxContentWidth)
+                    .padding(TaskOsSpacing.md),
+            ) {
+                EmptyStateCard(
+                    icon = Icons.Filled.Checklist,
+                    title = "Task not found",
+                    message = "This task template could not be loaded.",
+                )
+            }
+        } else {
+            val task = uiState.template!!
+            val category = uiState.category
+            val section = uiState.section
+
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = TaskOsSpacing.maxContentWidth)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(TaskOsSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.md),
+            ) {
+                // Header Summary Card
+                item {
+                    TaskOsSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = task.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (task.description.isNotBlank()) {
+                                    Text(
+                                        text = task.description,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            TaskPriorityBadge(priority = task.priority)
+                        }
+
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        ) {
+                            if (category != null) {
+                                CategoryChip(
+                                    name = category.name,
+                                    iconKey = category.icon,
+                                    colorValue = category.color,
+                                    onClick = { onOpenCategory(category.id) },
+                                )
+                            }
+                            if (section != null) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                ) {
+                                    Text(
+                                        text = "Section: ${section.name}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                            if (task.archivedAt != null) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                ) {
+                                    Text(
+                                        text = "Archived",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.md))
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        ) {
+                            Button(
+                                onClick = { onEditTask(task.id) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("task_detail_edit_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text("Edit Task")
+                            }
+                            if (task.archivedAt == null) {
+                                OutlinedButton(
+                                    onClick = { confirmArchive = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("task_detail_archive_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Archive,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.size(6.dp))
+                                    Text("Archive")
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = viewModel::restoreTask,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("task_detail_restore_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.RestoreFromTrash,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.size(6.dp))
+                                    Text("Restore")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Quick Priority Update
+                item {
+                    TaskOsSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Priority",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        ) {
+                            TaskPriority.entries.forEach { option ->
+                                FilterChip(
+                                    selected = task.priority == option,
+                                    onClick = { viewModel.updatePriority(option) },
+                                    label = { Text(priorityLabel(option)) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("task_detail_priority_${option.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Schedule, Measurement & Preferences
+                item {
+                    TaskOsSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "Configuration",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+
+                        DetailRow(label = "Measurement", value = measurementSummary(task))
+                        DetailRow(label = "Completion Policy", value = completionPolicyLabel(task.completionPolicy))
+                        val timeWindow = if (task.scheduledStartTime != null || task.scheduledEndTime != null) {
+                            buildString {
+                                append(task.scheduledStartTime ?: "—")
+                                append(" to ")
+                                append(task.scheduledEndTime ?: "—")
+                                if (ScheduleDateHelper.isOvernightWindow(task.scheduledStartTime, task.scheduledEndTime)) {
+                                    append(" (Overnight · ends next day)")
+                                }
+                            }
+                        } else {
+                            "No fixed time window"
+                        }
+                        DetailRow(label = "Time Window", value = timeWindow)
+                        DetailRow(label = "Timezone", value = task.timezoneId)
+                        DetailRow(label = "Recurrence", value = recurrenceLabel(task.recurrenceType))
+                        val carryOverText = buildString {
+                            append(carryOverLabel(task.carryOverOverride))
+                            task.carryOverExpirationHours?.let { append(" (${it}h expiry)") }
+                        }
+                        DetailRow(label = "Carry-Over", value = carryOverText)
+
+                        task.customScoringConfiguration?.let { scoring ->
+                            DetailRow(
+                                label = "Custom Scoring",
+                                value = "On-time ${scoring.onTimePoints} · Late ${scoring.lateCompletionPoints} · Same-day ${scoring.sameDayPoints} · Missed ${scoring.missedPenaltyPoints}",
+                            )
+                        }
+
+                        task.customReminderPreferences?.let { reminders ->
+                            DetailRow(
+                                label = "Custom Reminders",
+                                value = if (reminders.remindersEnabled) {
+                                    "${reminders.defaultStartReminderMinutesBefore}m before start, ${reminders.defaultDeadlineReminderMinutesBefore}m before deadline"
+                                } else {
+                                    "Disabled for this task"
+                                },
+                            )
+                        }
+
+                        DetailRow(
+                            label = "Created",
+                            value = ScheduleDateHelper.formatTimestampDate(task.createdAt, task.timezoneId),
+                        )
+                        DetailRow(
+                            label = "Last Updated",
+                            value = ScheduleDateHelper.formatTimestampDate(task.updatedAt, task.timezoneId),
+                        )
+                    }
+                }
+
+                // Historical / Scheduled Occurrences (Read-Only)
+                item {
+                    TaskOsSectionHeader(
+                        title = "Scheduled Occurrences (${uiState.occurrences.size})",
+                        subtitle = "Occurrence snapshots remain preserved across template edits and archiving",
+                    )
+                }
+
+                if (uiState.occurrences.isEmpty()) {
+                    item {
+                        TaskOsSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No occurrences recorded for this task template yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(uiState.occurrences, key = { it.id }) { occurrence ->
+                        TaskOsSurfaceCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("task_detail_occurrence_${occurrence.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = occurrence.templateTitleSnapshot,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Date: ${occurrence.scheduledDate} · ${occurrence.timezoneId}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OccurrenceStatusBadge(status = occurrence.status)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmArchive && uiState.template != null) {
+        ConfirmActionDialog(
+            title = "Archive Task?",
+            message = "Archiving \"${uiState.template!!.title}\" preserves all historical occurrences and records.",
+            confirmLabel = "Archive",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.archiveTask()
+                confirmArchive = false
+            },
+            onDismiss = { confirmArchive = false },
+            confirmTestTag = "confirm_archive_task_detail_button",
+        )
+    }
+}
+
+@Composable
+private fun DetailRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.42f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(0.58f),
+        )
+    }
+}

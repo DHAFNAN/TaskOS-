@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
 
             TaskOsTheme(themeMode = uiState.themeMode) {
                 TaskOsAppShell(
+                    appContainer = appContainer,
                     themeMode = uiState.themeMode,
                     onThemeModeChange = mainViewModel::setThemeMode,
                 )

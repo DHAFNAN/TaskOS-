@@ -25,11 +25,17 @@ TaskOS follows **MVVM with Clean Architecture** across three logical layers insi
 - **Bundled Typography**: `Plus Jakarta Sans`, `Inter`, and `JetBrains Mono` are bundled locally in `app/src/main/res/font/` for reliable offline rendering.
 - **Clock & Timezone Abstraction**: `TimeProvider` wraps system time and timezone IDs so upcoming scoring and recurrence engines can enforce explicit offline-event timestamp policies and deterministic unit tests.
 
-## 3. Milestone 1 Persistence & Dependency Injection
+## 3. Milestone 1 & 2 Persistence, Domain Use Cases & UI
 
-- **Local Database**: `TaskOsDatabase` (`Room 2.7.0` + SQLite, schema exported via KSP) provides 13 normalized tables with `ForeignKey.RESTRICT` on historical records, unique idempotency/slot indexes, and transactional atomic completion + ledger writes (see `docs/DATABASE.md` and `docs/DATA_MODEL.md`).
+- **Local Database**: `TaskOsDatabase` (`Room 2.7.0` + SQLite, schema v2 exported via KSP) provides 13 normalized tables with `ForeignKey.RESTRICT` on historical records, unique idempotency/slot indexes, SQLite immutability triggers on `point_transactions`, and non-destructive migrations (`MIGRATION_1_2`).
 - **Repositories**: Pure domain interfaces in `domain/repository/Repositories.kt` are implemented by local Room repositories in `data/repository/Local*Repository.kt`.
-- **Dependency Injection**: Manual constructor injection via `AppContainer` (`DefaultAppContainer`) initialized in `TaskOsApplication`, providing singleton instances of `TaskOsDatabase`, DAOs, repositories, `AppDispatchers`, and `TimeProvider` without unnecessary DI framework overhead.
+- **Milestone 2 Use Cases (`domain/usecases/`)**:
+  - `CategoryUseCases.kt`: `SaveCategoryUseCase`, `ArchiveCategoryUseCase`, `RestoreCategoryUseCase`, `SaveSectionUseCase`, `ReorderSectionsUseCase`, `ArchiveSectionUseCase` with normalized duplicate prevention and empty-name validation.
+  - `TaskUseCases.kt`: `SaveTaskUseCase`, `ArchiveTaskUseCase`, `RestoreTaskUseCase`, `UpdateTaskPriorityUseCase`, `FilterAndSortTasksUseCase`, `BuildDashboardSnapshotUseCase`. Enforces strict template-vs-occurrence separation: creating a template without a date writes 0 occurrences; creating with a date writes at most 1 `PENDING` occurrence; editing a template never mutates historical occurrences; no fake completions or points are created.
+- **Milestone 2 Presentation (`features/*`)**:
+  - Top-level adaptive destinations: `Dashboard`, `Tasks`, `Categories`, `Archive`, `Settings`.
+  - Secondary destinations: `CategoryDetail`, `TaskDetail`, `TaskEditor` (create/edit).
+- **Dependency Injection**: Manual constructor injection via `AppContainer` (`DefaultAppContainer`) initialized in `TaskOsApplication`, providing singleton instances of `TaskOsDatabase`, DAOs, repositories, M2 use cases, `AppDispatchers`, and `TimeProvider`.
 
 ## 4. Android Platform Constraints & Free Alternatives
 

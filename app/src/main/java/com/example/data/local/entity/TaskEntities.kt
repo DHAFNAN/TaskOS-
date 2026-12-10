@@ -80,6 +80,7 @@ data class TaskTemplateEntity(
     val carryOverOverride: CarryOverOverride,
     val carryOverExpirationHours: Int? = null,
     val customScoringConfiguration: ScoringConfiguration? = null,
+    val customReminderPreferences: com.example.domain.models.ReminderPreferences? = null,
     val isActive: Boolean,
     val createdAt: Long,
     val updatedAt: Long,
