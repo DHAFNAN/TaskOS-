@@ -1,0 +1,88 @@
+package com.example.core.di
+
+import android.content.Context
+import com.example.core.common.AppDispatchers
+import com.example.core.common.DefaultAppDispatchers
+import com.example.core.common.SystemTimeProvider
+import com.example.core.common.TimeProvider
+import com.example.data.local.dao.BackupMetadataDao
+import com.example.data.local.dao.CategoryDao
+import com.example.data.local.dao.GamificationDao
+import com.example.data.local.dao.LedgerDao
+import com.example.data.local.dao.TaskDao
+import com.example.data.local.dao.UserSettingsDao
+import com.example.data.local.db.TaskOsDatabase
+import com.example.data.repository.LocalBackupMetadataRepository
+import com.example.data.repository.LocalCategoryRepository
+import com.example.data.repository.LocalGamificationRepository
+import com.example.data.repository.LocalLedgerRepository
+import com.example.data.repository.LocalTaskRepository
+import com.example.data.repository.LocalUserSettingsRepository
+import com.example.domain.repository.BackupMetadataRepository
+import com.example.domain.repository.CategoryRepository
+import com.example.domain.repository.GamificationRepository
+import com.example.domain.repository.LedgerRepository
+import com.example.domain.repository.TaskRepository
+import com.example.domain.repository.UserSettingsRepository
+
+interface AppContainer {
+    val dispatchers: AppDispatchers
+    val timeProvider: TimeProvider
+    val database: TaskOsDatabase
+
+    val categoryDao: CategoryDao
+    val taskDao: TaskDao
+    val ledgerDao: LedgerDao
+    val gamificationDao: GamificationDao
+    val userSettingsDao: UserSettingsDao
+    val backupMetadataDao: BackupMetadataDao
+
+    val categoryRepository: CategoryRepository
+    val taskRepository: TaskRepository
+    val ledgerRepository: LedgerRepository
+    val gamificationRepository: GamificationRepository
+    val userSettingsRepository: UserSettingsRepository
+    val backupMetadataRepository: BackupMetadataRepository
+}
+
+class DefaultAppContainer(context: Context) : AppContainer {
+    private val appContext = context.applicationContext
+
+    override val dispatchers: AppDispatchers by lazy { DefaultAppDispatchers() }
+    override val timeProvider: TimeProvider by lazy { SystemTimeProvider() }
+
+    override val database: TaskOsDatabase by lazy {
+        TaskOsDatabase.buildPersistent(appContext)
+    }
+
+    override val categoryDao: CategoryDao by lazy { database.categoryDao() }
+    override val taskDao: TaskDao by lazy { database.taskDao() }
+    override val ledgerDao: LedgerDao by lazy { database.ledgerDao() }
+    override val gamificationDao: GamificationDao by lazy { database.gamificationDao() }
+    override val userSettingsDao: UserSettingsDao by lazy { database.userSettingsDao() }
+    override val backupMetadataDao: BackupMetadataDao by lazy { database.backupMetadataDao() }
+
+    override val categoryRepository: CategoryRepository by lazy {
+        LocalCategoryRepository(categoryDao, dispatchers, timeProvider)
+    }
+
+    override val taskRepository: TaskRepository by lazy {
+        LocalTaskRepository(database, taskDao, ledgerDao, dispatchers, timeProvider)
+    }
+
+    override val ledgerRepository: LedgerRepository by lazy {
+        LocalLedgerRepository(ledgerDao, dispatchers)
+    }
+
+    override val gamificationRepository: GamificationRepository by lazy {
+        LocalGamificationRepository(gamificationDao, dispatchers)
+    }
+
+    override val userSettingsRepository: UserSettingsRepository by lazy {
+        LocalUserSettingsRepository(userSettingsDao, dispatchers, timeProvider)
+    }
+
+    override val backupMetadataRepository: BackupMetadataRepository by lazy {
+        LocalBackupMetadataRepository(backupMetadataDao, dispatchers)
+    }
+}

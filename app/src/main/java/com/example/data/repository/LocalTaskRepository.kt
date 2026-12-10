@@ -1,0 +1,132 @@
+package com.example.data.repository
+
+import androidx.room.withTransaction
+import com.example.core.common.AppDispatchers
+import com.example.core.common.TimeProvider
+import com.example.data.local.dao.LedgerDao
+import com.example.data.local.dao.TaskDao
+import com.example.data.local.db.TaskOsDatabase
+import com.example.data.local.entity.MeasurementUnitEntity
+import com.example.data.local.mapper.toDomain
+import com.example.data.local.mapper.toEntity
+import com.example.domain.models.MeasurementType
+import com.example.domain.models.MeasurementUnit
+import com.example.domain.models.PointTransaction
+import com.example.domain.models.TaskCompletion
+import com.example.domain.models.TaskOccurrence
+import com.example.domain.models.TaskTemplate
+import com.example.domain.repository.TaskRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+class LocalTaskRepository(
+    private val database: TaskOsDatabase,
+    private val taskDao: TaskDao,
+    private val ledgerDao: LedgerDao,
+    private val dispatchers: AppDispatchers,
+    private val timeProvider: TimeProvider,
+) : TaskRepository {
+
+    override fun observeMeasurementUnits(): Flow<List<MeasurementUnit>> =
+        taskDao.observeMeasurementUnits().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun ensureBuiltInMeasurementUnits() = withContext(dispatchers.io) {
+        val now = timeProvider.currentTimeMillis()
+        val builtIns = listOf(
+            MeasurementUnitEntity("unit_litre", "Litre", "L", MeasurementType.QUANTITY, true, now),
+            MeasurementUnitEntity("unit_km", "Kilometre", "km", MeasurementType.QUANTITY, true, now),
+            MeasurementUnitEntity("unit_page", "Page", "pages", MeasurementType.QUANTITY, true, now),
+            MeasurementUnitEntity("unit_minute", "Minute", "min", MeasurementType.QUANTITY, true, now),
+            MeasurementUnitEntity("unit_rep", "Repetition", "reps", MeasurementType.QUANTITY, true, now),
+            MeasurementUnitEntity("unit_glass", "Glass", "glasses", MeasurementType.QUANTITY, true, now),
+        )
+        taskDao.insertMeasurementUnitsIfAbsent(builtIns)
+    }
+
+    override suspend fun createMeasurementUnit(unit: MeasurementUnit) = withContext(dispatchers.io) {
+        taskDao.insertMeasurementUnit(unit.toEntity())
+    }
+
+    override suspend fun getMeasurementUnitById(id: String): MeasurementUnit? =
+        withContext(dispatchers.io) {
+            taskDao.getMeasurementUnitById(id)?.toDomain()
+        }
+
+    override fun observeActiveTemplates(): Flow<List<TaskTemplate>> =
+        taskDao.observeActiveTemplates().map { list -> list.map { it.toDomain() } }
+
+    override fun observeActiveTemplatesByCategory(categoryId: String): Flow<List<TaskTemplate>> =
+        taskDao.observeActiveTemplatesByCategory(categoryId).map { list ->
+            list.map { it.toDomain() }
+        }
+
+    override suspend fun getTemplateById(id: String): TaskTemplate? = withContext(dispatchers.io) {
+        taskDao.getTemplateById(id)?.toDomain()
+    }
+
+    override suspend fun createTemplate(template: TaskTemplate) = withContext(dispatchers.io) {
+        taskDao.insertTemplate(template.toEntity())
+    }
+
+    override suspend fun updateTemplate(template: TaskTemplate) = withContext(dispatchers.io) {
+        taskDao.updateTemplate(template.toEntity())
+    }
+
+    override suspend fun setTemplateActive(id: String, isActive: Boolean) =
+        withContext(dispatchers.io) {
+            taskDao.setTemplateActive(id, isActive, timeProvider.currentTimeMillis())
+            Unit
+        }
+
+    override suspend fun archiveTemplate(id: String) = withContext(dispatchers.io) {
+        val now = timeProvider.currentTimeMillis()
+        taskDao.archiveTemplate(id = id, archivedAt = now, updatedAt = now)
+        Unit
+    }
+
+    override fun observeOccurrencesForTemplate(templateId: String): Flow<List<TaskOccurrence>> =
+        taskDao.observeOccurrencesForTemplate(templateId).map { list -> list.map { it.toDomain() } }
+
+    override fun observeOccurrencesForDate(scheduledDate: String): Flow<List<TaskOccurrence>> =
+        taskDao.observeOccurrencesForDate(scheduledDate).map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getOccurrencesForTemplate(templateId: String): List<TaskOccurrence> =
+        withContext(dispatchers.io) {
+            taskDao.getOccurrencesForTemplate(templateId).map { it.toDomain() }
+        }
+
+    override suspend fun getOccurrenceById(id: String): TaskOccurrence? =
+        withContext(dispatchers.io) {
+            taskDao.getOccurrenceById(id)?.toDomain()
+        }
+
+    override suspend fun createOccurrence(occurrence: TaskOccurrence) =
+        withContext(dispatchers.io) {
+            taskDao.insertOccurrence(occurrence.toEntity())
+        }
+
+    override suspend fun updateOccurrence(occurrence: TaskOccurrence) =
+        withContext(dispatchers.io) {
+            taskDao.updateOccurrence(occurrence.toEntity())
+        }
+
+    override suspend fun getCompletionForOccurrence(occurrenceId: String): TaskCompletion? =
+        withContext(dispatchers.io) {
+            taskDao.getCompletionForOccurrence(occurrenceId)?.toDomain()
+        }
+
+    override suspend fun recordCompletionAndLedgerAtomic(
+        updatedOccurrence: TaskOccurrence,
+        completion: TaskCompletion,
+        pointTransaction: PointTransaction?,
+    ) = withContext(dispatchers.io) {
+        database.withTransaction {
+            taskDao.updateOccurrence(updatedOccurrence.toEntity())
+            taskDao.insertCompletion(completion.toEntity())
+            if (pointTransaction != null) {
+                ledgerDao.insertTransaction(pointTransaction.toEntity())
+            }
+        }
+    }
+}

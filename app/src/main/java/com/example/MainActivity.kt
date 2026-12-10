@@ -14,8 +14,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val appContainer = (application as TaskOsApplication).container
+
         setContent {
-            val mainViewModel: MainViewModel = viewModel()
+            val mainViewModel: MainViewModel = viewModel(
+                factory = MainViewModel.provideFactory(appContainer.userSettingsRepository),
+            )
             val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
 
             TaskOsTheme(themeMode = uiState.themeMode) {

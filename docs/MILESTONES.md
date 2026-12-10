@@ -3,7 +3,7 @@
 | Milestone | Scope | Status |
 | :--- | :--- | :--- |
 | **M0** | Project foundation, Kotlin/Compose setup, modular packages, Navigation Compose, Material 3 Light/Dark design system, custom icon, docs, GitHub CI | **Complete** |
-| **M1** | Room + SQLite database, core entities (templates, occurrences, categories, ledger, streaks, ranks, measurements, settings), DAOs, migrations | Pending approval |
+| **M1** | Room + SQLite database, core entities (templates, occurrences, categories, ledger, streaks, ranks, measurements, settings), DAOs, repositories, DI, migrations | **Complete** |
 | **M2** | Task & category CRUD, sections, priorities, pause/archive, descriptions | Planned |
 | **M3** | Scheduling windows, recurrence engine (daily/weekly/monthly/yearly), timezone & overnight handling, duplicate prevention | Planned |
 | **M4** | Measurement system (Yes/No, quantitative, custom units, strict/proportional) & carry-over engine | Planned |

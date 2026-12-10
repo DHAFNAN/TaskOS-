@@ -25,7 +25,13 @@ TaskOS follows **MVVM with Clean Architecture** across three logical layers insi
 - **Bundled Typography**: `Plus Jakarta Sans`, `Inter`, and `JetBrains Mono` are bundled locally in `app/src/main/res/font/` for reliable offline rendering.
 - **Clock & Timezone Abstraction**: `TimeProvider` wraps system time and timezone IDs so upcoming scoring and recurrence engines can enforce explicit offline-event timestamp policies and deterministic unit tests.
 
-## 3. Android Platform Constraints & Free Alternatives
+## 3. Milestone 1 Persistence & Dependency Injection
+
+- **Local Database**: `TaskOsDatabase` (`Room 2.7.0` + SQLite, schema exported via KSP) provides 13 normalized tables with `ForeignKey.RESTRICT` on historical records, unique idempotency/slot indexes, and transactional atomic completion + ledger writes (see `docs/DATABASE.md` and `docs/DATA_MODEL.md`).
+- **Repositories**: Pure domain interfaces in `domain/repository/Repositories.kt` are implemented by local Room repositories in `data/repository/Local*Repository.kt`.
+- **Dependency Injection**: Manual constructor injection via `AppContainer` (`DefaultAppContainer`) initialized in `TaskOsApplication`, providing singleton instances of `TaskOsDatabase`, DAOs, repositories, `AppDispatchers`, and `TimeProvider` without unnecessary DI framework overhead.
+
+## 4. Android Platform Constraints & Free Alternatives
 
 - **Automatic Google Drive Backups (Planned for Milestone 7)**:
   - Android's Storage Access Framework (SAF) `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT` grants user-selected file access cleanly for manual Drive or local exports, but Android does not guarantee indefinite silent background uploads to arbitrary Drive folders via SAF alone.

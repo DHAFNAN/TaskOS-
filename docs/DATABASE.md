@@ -1,0 +1,43 @@
+# TaskOS Database Architecture
+
+## 1. Engine & Configuration
+
+- **Storage Engine**: Room (`2.7.0`) + SQLite (`taskos.db`), processed via KSP (`room.schemaLocation` exported to `app/schemas/`).
+- **Schema Version**: `1` (`DatabaseContract.INITIAL_SCHEMA_VERSION`).
+- **Offline-First**: All entities, ledger transactions, streaks, ranks, settings, and backup metadata reside locally on-device with zero remote database dependencies.
+
+## 2. Schema Summary (13 Tables)
+
+| Table | Purpose | Key Constraints & Indexes |
+| :--- | :--- | :--- |
+| `categories` | Task grouping subjects | PK `id`; indexes on `name`, `archivedAt` |
+| `sections` | Sub-groups inside a category | PK `id`; FK `categoryId -> categories(id)` (`RESTRICT`); unique `(categoryId, name)` |
+| `category_scoring_configs` | Optional per-category scoring overrides | PK/FK `categoryId -> categories(id)` (`CASCADE`) |
+| `measurement_units` | Built-in and user-defined measurement units | PK `id`; unique `name` |
+| `task_templates` | Reusable task definitions & recurrence rules | PK `id`; FKs `categoryId` (`RESTRICT`), `sectionId` (`SET_NULL`), `measurementUnitId` (`SET_NULL`) |
+| `task_occurrences` | Individual scheduled/carried-over instances | PK `id`; FKs `taskTemplateId` (`RESTRICT`), `categoryId` (`RESTRICT`), `originalOccurrenceId` (`SET_NULL`); **unique** `(taskTemplateId, scheduledDate, occurrenceSlotKey)` |
+| `task_completions` | Authoritative completion record per occurrence | PK `id`; FK `occurrenceId` (`RESTRICT`); **unique** `occurrenceId` |
+| `point_transactions` | Immutable append-only points ledger | PK `id`; FK `occurrenceId` (`RESTRICT`); **unique** `idempotencyKey` |
+| `user_settings` | Theme, timezone, carry-over, reminder & backup preferences | PK `id` (singleton `"default"`) |
+| `streak_records` | Task, category, and global streak state | PK `id`; **unique** `(scopeType, scopeId)` |
+| `rank_progress` | Task, category, and global point ranks | PK `id`; **unique** `(scopeType, scopeId)` |
+| `achievements` | Achievement targets, progress, and unlock timestamps | PK `id`; **unique** `code` |
+| `backup_metadata` | Manual & automatic backup audit records | PK `id`; indexes on `createdAt`, `status`, `destinationType` |
+
+## 3. Data Integrity & Deletion Rules
+
+- **No Destructive Cascades on History**: `task_occurrences`, `task_completions`, and `point_transactions` all use `ForeignKey.RESTRICT`. Deleting or archiving a template or category never silently erases completion history or earned/deducted points.
+- **Soft Deletion / Archival**: Categories, sections, and task templates support `archivedAt` timestamps and `isActive` flags instead of physical row deletion.
+- **Template-to-Occurrence Snapshotting**: `task_occurrences` captures `templateTitleSnapshot`, `measurementTypeSnapshot`, `measurementTargetSnapshot`, `measurementUnitSnapshot`, and `completionPolicySnapshot` at generation time so editing a template never mutates historical records.
+- **Duplicate Occurrence Prevention**: `occurrenceSlotKey` equals `"PRIMARY"` for regular scheduled occurrences and `"CARRYOVER_<originalOccurrenceId>"` for carried-over occurrences. Combined with the unique index on `(taskTemplateId, scheduledDate, occurrenceSlotKey)`, SQLite prevents duplicate primary occurrences and duplicate carry-over occurrences while still allowing a carried-over item and today's primary item on the same date.
+- **Immutable Points Ledger**: `LedgerDao` exposes only `insertTransaction` (`OnConflictStrategy.ABORT`) and read queries—no `@Update` or `@Delete`. `idempotencyKey` has a unique index.
+- **Atomic Completion Transactions**: `LocalTaskRepository.recordCompletionAndLedgerAtomic` uses Room's `withTransaction` so occurrence state updates, completion inserts, and point ledger inserts either all commit or all roll back together.
+
+## 4. Non-Destructive Migration Strategy
+
+- `TaskOsDatabase.buildPersistent` attaches `TaskOsDatabaseMigrations.ALL_MIGRATIONS` and **never** calls `fallbackToDestructiveMigration()`.
+- Every future schema bump must:
+  1. Increment `DatabaseContract.INITIAL_SCHEMA_VERSION` (or `CURRENT_SCHEMA_VERSION`).
+  2. Export the new JSON schema via KSP into `app/schemas/`.
+  3. Add an explicit `Migration(old, new)` object to `TaskOsDatabaseMigrations.ALL_MIGRATIONS`.
+  4. Add a corresponding regression test in `TaskOsDatabaseMigrationTest` verifying existing user data survives intact.
