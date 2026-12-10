@@ -408,4 +408,51 @@ class RecurrenceEngineTest {
         assertTrue("2026-03-13" !in insertedDates)
         assertEquals(listOf("2026-03-16", "2026-03-20", "2026-03-23"), insertedDates)
     }
+
+    @Test
+    fun `reconciliation reactivates same-day untimed CANCELLED row while preserving same-day untimed PENDING snapshot`() {
+        val today = LocalDate.of(2026, 4, 1)
+        val nowMillis = today.atTime(14, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val tpl = sampleTemplate(
+            recurrenceType = RecurrenceType.DAILY,
+            startTime = null,
+            endTime = null,
+            config = RecurrenceConfiguration(startDate = "2026-04-01"),
+        )
+
+        val sameDayPending = TaskOccurrence(
+            id = "same-day-pending",
+            taskTemplateId = tpl.id,
+            categoryId = "cat-1",
+            templateTitleSnapshot = "Original Snapshot",
+            measurementTypeSnapshot = tpl.measurementType,
+            scheduledDate = "2026-04-01",
+            timezoneId = "UTC",
+            status = OccurrenceStatus.PENDING,
+            createdAt = 100L,
+            updatedAt = 100L,
+        )
+        val pendingPlan = engine.reconcileOccurrences(
+            template = tpl,
+            existingOccurrences = listOf(sameDayPending),
+            todayInTaskZone = today,
+            horizonDays = 1,
+            nowMillis = nowMillis,
+        )
+        assertTrue("Same-day untimed PENDING snapshot must stay untouched", pendingPlan.toUpdate.isEmpty())
+
+        val sameDayCancelled = sameDayPending.copy(
+            id = "same-day-cancelled",
+            status = OccurrenceStatus.CANCELLED,
+        )
+        val cancelledPlan = engine.reconcileOccurrences(
+            template = tpl,
+            existingOccurrences = listOf(sameDayCancelled),
+            todayInTaskZone = today,
+            horizonDays = 1,
+            nowMillis = nowMillis,
+        )
+        assertEquals(1, cancelledPlan.toUpdate.size)
+        assertEquals(OccurrenceStatus.PENDING, cancelledPlan.toUpdate.single().status)
+    }
 }

@@ -396,7 +396,10 @@ class DefaultRecurrenceEngine : RecurrenceEngine {
         val occDate = ScheduleDateHelper.parseIsoDate(occ.scheduledDate) ?: return false
         if (occDate.isBefore(todayInTaskZone)) return false
         if (occDate == todayInTaskZone) {
-            val startAt = occ.scheduledStartAt ?: return false
+            val startAt = occ.scheduledStartAt
+            if (startAt == null) {
+                return occ.status == OccurrenceStatus.CANCELLED
+            }
             if (startAt <= nowMillis) return false
         }
         return true

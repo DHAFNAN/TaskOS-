@@ -450,10 +450,10 @@ private fun DashboardOccurrenceCard(
                     if (occurrence.scheduledStartAt != null) {
                         append(" · ")
                         append(
-                            ScheduleDateHelper.formatTimestampDate(
+                            ScheduleDateHelper.formatTimeOfDay(
                                 occurrence.scheduledStartAt,
                                 occurrence.timezoneId,
-                            ).substringAfter("· ").trim(),
+                            ),
                         )
                     }
                     if (occurrence.measurementTypeSnapshot == MeasurementType.QUANTITY &&

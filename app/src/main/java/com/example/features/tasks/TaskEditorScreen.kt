@@ -517,59 +517,61 @@ fun TaskEditorScreen(
                 }
 
                 if (draft.recurrenceType == RecurrenceType.NONE) {
-                    if (!uiState.isEditMode) {
-                        Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
-                        Text(
-                            text = "Initial Scheduled Date (optional)",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
-                        ) {
-                            FilterChip(
-                                selected = draft.scheduledDate.isBlank(),
-                                onClick = { viewModel.updateDraft { it.copy(scheduledDate = "") } },
-                                label = { Text("Template Only") },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("task_date_none_chip"),
-                            )
-                            FilterChip(
-                                selected = draft.scheduledDate == todayIso,
-                                onClick = { viewModel.updateDraft { it.copy(scheduledDate = todayIso) } },
-                                label = { Text("Today ($todayIso)") },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("task_date_today_chip"),
-                            )
-                            FilterChip(
-                                selected = draft.scheduledDate == tomorrowIso,
-                                onClick = { viewModel.updateDraft { it.copy(scheduledDate = tomorrowIso) } },
-                                label = { Text("Tomorrow") },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("task_date_tomorrow_chip"),
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
-                        OutlinedTextField(
-                            value = draft.scheduledDate,
-                            onValueChange = { date -> viewModel.updateDraft { it.copy(scheduledDate = date) } },
-                            label = { Text("Scheduled Date (YYYY-MM-DD, optional)") },
-                            isError = errors[TaskValidation.FIELD_DATE] != null,
-                            supportingText = errors[TaskValidation.FIELD_DATE]?.let { err ->
-                                { Text(text = err, modifier = Modifier.testTag("task_date_error")) }
-                            },
-                            singleLine = true,
+                    Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                    Text(
+                        text = if (uiState.isEditMode) {
+                            "Scheduled Date (optional)"
+                        } else {
+                            "Initial Scheduled Date (optional)"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                    ) {
+                        FilterChip(
+                            selected = draft.scheduledDate.isBlank(),
+                            onClick = { viewModel.updateDraft { it.copy(scheduledDate = "") } },
+                            label = { Text("Template Only") },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("task_date_input"),
+                                .minimumInteractiveComponentSize()
+                                .testTag("task_date_none_chip"),
+                        )
+                        FilterChip(
+                            selected = draft.scheduledDate == todayIso,
+                            onClick = { viewModel.updateDraft { it.copy(scheduledDate = todayIso) } },
+                            label = { Text("Today ($todayIso)") },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("task_date_today_chip"),
+                        )
+                        FilterChip(
+                            selected = draft.scheduledDate == tomorrowIso,
+                            onClick = { viewModel.updateDraft { it.copy(scheduledDate = tomorrowIso) } },
+                            label = { Text("Tomorrow") },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("task_date_tomorrow_chip"),
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(TaskOsSpacing.xs))
+                    OutlinedTextField(
+                        value = draft.scheduledDate,
+                        onValueChange = { date -> viewModel.updateDraft { it.copy(scheduledDate = date) } },
+                        label = { Text("Scheduled Date (YYYY-MM-DD, optional)") },
+                        isError = errors[TaskValidation.FIELD_DATE] != null,
+                        supportingText = errors[TaskValidation.FIELD_DATE]?.let { err ->
+                            { Text(text = err, modifier = Modifier.testTag("task_date_error")) }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("task_date_input"),
+                    )
                 } else {
                     Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
                     HorizontalDivider()

@@ -78,13 +78,36 @@ When an existing template is edited, archived, or restored, `DefaultRecurrenceEn
 
 - **Never Modified or Cancelled**:
   - Past occurrences (`scheduledDate < todayInTaskZone`).
-  - Same-day untimed occurrences (`scheduledDate == todayInTaskZone && scheduledStartAt == null`).
+  - Same-day untimed `PENDING` occurrences (`scheduledDate == todayInTaskZone && scheduledStartAt == null && status == PENDING`), preserving active snapshots.
   - Same-day occurrences whose `scheduledStartAt <= nowMillis`.
-  - Any occurrence already started or finished (`actualStartedAt != null`, `completedAt != null`), or in terminal/active states (`COMPLETED_*`, `PARTIAL`, `IN_PROGRESS`, `MISSED`, `SKIPPED`, `CARRIED_OVER`).
+  - Any occurrence already started or finished (`actualStartedAt != null`, `completedAt != null`), or in terminal/active states (`COMPLETED`, `PARTIAL`, `IN_PROGRESS`, `MISSED`, `SKIPPED`, `CARRIED_OVER`).
   - Any carry-over occurrence (`isCarryOver == true`).
 - **Safe Future Reconciliation**:
   - Strictly future unstarted `PENDING` occurrences that no longer match the updated recurrence rule (or when archiving a template) transition to `OccurrenceStatus.CANCELLED` rather than being deleted.
   - Strictly future `PENDING` occurrences still matching the rule have their snapshots (`title`, measurement target/unit, completion policy, timezone, window timestamps) updated.
-  - Previously `CANCELLED` future primary occurrences reactivate to `PENDING` if restored or re-matched by the updated schedule.
+  - Previously `CANCELLED` future primary occurrences (including same-day untimed `CANCELLED` occurrences when restored/re-matched on that day) reactivate to `PENDING` if restored or re-matched by the updated schedule.
   - Newly matching dates in the 30-day horizon are inserted idempotently.
   - All template updates + occurrence updates + inserts execute atomically inside Room `withTransaction`.
+
+---
+
+## 7. Post-M3 Verification & Stabilization Fixes
+
+A post-M3 code audit and regression check identified and fixed the following edge-case defects:
+
+1. **One-Time Date Editing & Recurring-to-One-Time Switching (`TaskEditorScreen.kt`, `TaskEditorViewModel.kt`, `TaskUseCases.kt`)**:
+   - *Cause*: `TaskEditorScreen` hid the `RecurrenceType.NONE` date selector when `isEditMode == true`, `TaskEditorViewModel` mirrored `NONE` start dates into `recurrenceStartDate`, and `SaveTaskUseCase` silently fell back to the previous `startDate` when cleared.
+   - *Fix*: Enabled the `NONE` scheduled-date selector in edit mode, decoupled `scheduledDate` and `recurrenceStartDate` in `TaskEditorViewModel`, and honored explicit date edits/clears in `SaveTaskUseCase` so future `PENDING` occurrences reconcile cleanly while same-day/past history stays preserved.
+2. **Occurrence Timezone-Aware Overdue Check (`TaskUseCases.kt`)**:
+   - *Cause*: `BuildDashboardSnapshotUseCase` compared `occ.scheduledDate` against device timezone `today` instead of `occ.timezoneId`.
+   - *Fix*: Evaluated untimed overdue dates using `ScheduleDateHelper.todayIsoDate(now, occ.timezoneId)`.
+3. **Same-Day Untimed `CANCELLED` Reactivation (`RecurrenceEngine.kt`)**:
+   - *Cause*: Restoring/re-matching a previously cancelled untimed occurrence on the day it became current left it stuck as `CANCELLED`.
+   - *Fix*: Permitted `isMutableFutureOccurrence` to reactivate same-day untimed `CANCELLED` rows while continuing to leave same-day untimed `PENDING` rows untouched.
+4. **Converter Null-Safety & Time-of-Day Formatting (`TaskOsConverters.kt`, `ScheduleDateHelper.kt`, `DashboardScreen.kt`)**:
+   - *Cause*: `toReminderPreferences` and `toBackupPreferences` checked `json.has(...)` without `!json.isNull(...)`, and `DashboardScreen` extracted `HH:mm` via `.substringAfter("· ")`.
+   - *Fix*: Added `!json.isNull(...)` guards and introduced `ScheduleDateHelper.formatTimeOfDay`.
+
+### Verification Scope & Limitations
+- Executed Gradle Kotlin compilation, full local JVM + Robolectric unit/UI test suite (`RecurrenceEngineTest`, `RecurrenceIntegrityTest`, `Milestone3RecurrenceUiTest`, `Milestone2UseCasesTest`, `Milestone2UiTest`, `TaskOsDatabaseTest`, `TaskOsDatabaseMigrationTest`, `TaskOsFoundationTest`, `ExampleRobolectricTest`, `ExampleUnitTest`), and debug APK assembly.
+- **Environment Limitation**: Android emulator / `adb` / `connectedAndroidTest` instrumentation is not available in this cloud build container, so on-device instrumentation tests could not be executed.

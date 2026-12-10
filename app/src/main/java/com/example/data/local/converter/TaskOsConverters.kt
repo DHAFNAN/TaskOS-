@@ -209,7 +209,9 @@ class TaskOsConverters {
             remindersEnabled = json.optBoolean("remindersEnabled", true),
             defaultStartReminderMinutesBefore = json.optInt("defaultStartReminderMinutesBefore", 15),
             defaultDeadlineReminderMinutesBefore = json.optInt("defaultDeadlineReminderMinutesBefore", 30),
-            recurringReminderIntervalMinutes = if (json.has("recurringReminderIntervalMinutes")) {
+            recurringReminderIntervalMinutes = if (json.has("recurringReminderIntervalMinutes") &&
+                !json.isNull("recurringReminderIntervalMinutes")
+            ) {
                 json.getInt("recurringReminderIntervalMinutes")
             } else {
                 null
@@ -232,7 +234,9 @@ class TaskOsConverters {
         val json = JSONObject(raw)
         return BackupPreferences(
             passwordEncryptionEnabled = json.optBoolean("passwordEncryptionEnabled", false),
-            lastManualBackupUri = if (json.has("lastManualBackupUri")) {
+            lastManualBackupUri = if (json.has("lastManualBackupUri") &&
+                !json.isNull("lastManualBackupUri")
+            ) {
                 json.getString("lastManualBackupUri")
             } else {
                 null

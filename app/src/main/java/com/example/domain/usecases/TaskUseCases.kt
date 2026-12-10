@@ -375,15 +375,6 @@ class SaveTaskUseCase(
                 ?: return DomainResult.ValidationError(
                     mapOf(TaskValidation.FIELD_TITLE to "Task no longer exists."),
                 )
-            val resolvedConfig = if (
-                draft.recurrenceType == RecurrenceType.NONE &&
-                existing.recurrenceType == RecurrenceType.NONE &&
-                recurrenceConfig.startDate == null
-            ) {
-                recurrenceConfig.copy(startDate = existing.recurrenceConfiguration.startDate)
-            } else {
-                recurrenceConfig
-            }
             val updated = existing.copy(
                 categoryId = draft.categoryId,
                 sectionId = draft.sectionId,
@@ -399,7 +390,7 @@ class SaveTaskUseCase(
                 scheduledEndTime = endTime,
                 timezoneId = timezoneId,
                 recurrenceType = draft.recurrenceType,
-                recurrenceConfiguration = resolvedConfig,
+                recurrenceConfiguration = recurrenceConfig,
                 carryOverOverride = draft.carryOverOverride,
                 carryOverExpirationHours = carryOverHours,
                 customScoringConfiguration = customScoring,
@@ -552,7 +543,8 @@ class BuildDashboardSnapshotUseCase(
             if (!isUnfinished) {
                 false
             } else {
-                occ.scheduledDate < today ||
+                val occToday = ScheduleDateHelper.todayIsoDate(now, occ.timezoneId)
+                occ.scheduledDate < occToday ||
                     (occ.scheduledEndAt != null && occ.scheduledEndAt < now)
             }
         }

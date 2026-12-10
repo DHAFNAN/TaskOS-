@@ -257,4 +257,90 @@ class RecurrenceIntegrityTest {
         assertEquals("Standup", taskRepo.getTemplateById(tpl.id)?.title)
         assertEquals(30, taskRepo.getOccurrencesForTemplate(tpl.id).size)
     }
+
+    @Test
+    fun `rescheduling or clearing a future one-time task reconciles its occurrence and dashboard respects occurrence timezone`() = runTest {
+        val cat = (saveCategory(name = "Travel", description = "", color = 0xFF0D9488L, icon = "star") as DomainResult.Success).data
+
+        // 1. Create a future one-time task on 2026-01-10, reschedule to 2026-01-12, then clear to template-only
+        val created = (
+            saveTask(
+                TaskDraft(
+                    title = "Flight Check-In",
+                    categoryId = cat.id,
+                    recurrenceType = RecurrenceType.NONE,
+                    scheduledDate = "2026-01-10",
+                    timezoneId = "UTC",
+                ),
+            ) as DomainResult.Success
+            ).data
+        assertEquals(listOf("2026-01-10"), taskRepo.getOccurrencesForTemplate(created.id).map { it.scheduledDate })
+
+        saveTask(
+            TaskDraft(
+                templateId = created.id,
+                title = "Flight Check-In",
+                categoryId = cat.id,
+                recurrenceType = RecurrenceType.NONE,
+                scheduledDate = "2026-01-12",
+                timezoneId = "UTC",
+            ),
+        )
+        val afterReschedule = taskRepo.getOccurrencesForTemplate(created.id).associateBy { it.scheduledDate }
+        assertEquals(OccurrenceStatus.CANCELLED, afterReschedule["2026-01-10"]?.status)
+        assertEquals(OccurrenceStatus.PENDING, afterReschedule["2026-01-12"]?.status)
+
+        saveTask(
+            TaskDraft(
+                templateId = created.id,
+                title = "Flight Check-In",
+                categoryId = cat.id,
+                recurrenceType = RecurrenceType.NONE,
+                scheduledDate = "",
+                timezoneId = "UTC",
+            ),
+        )
+        val afterClear = taskRepo.getOccurrencesForTemplate(created.id).associateBy { it.scheduledDate }
+        assertEquals(OccurrenceStatus.CANCELLED, afterClear["2026-01-12"]?.status)
+
+        // 2. Timezone-isolated overdue check:
+        // At 2026-01-06T01:00:00+09:00 (2026-01-05T16:00:00Z), Tokyo is Jan 6, while Los Angeles is still Jan 5 08:00 PST.
+        val tokyoDeviceTime = object : TimeProvider {
+            override fun currentTimeMillis(): Long = Instant.parse("2026-01-05T16:00:00Z").toEpochMilli()
+            override fun currentTimeZoneId(): String = "Asia/Tokyo"
+        }
+        val laSaveTask = SaveTaskUseCase(taskRepo, categoryRepo, tokyoDeviceTime, recurrenceEngine)
+        val laTask = (
+            laSaveTask(
+                TaskDraft(
+                    title = "LA Untimed Task",
+                    categoryId = cat.id,
+                    recurrenceType = RecurrenceType.NONE,
+                    scheduledDate = "2026-01-05",
+                    timezoneId = "America/Los_Angeles",
+                ),
+            ) as DomainResult.Success
+            ).data
+        val laOcc = taskRepo.getOccurrencesForTemplate(laTask.id).single()
+        val snapshot = BuildDashboardSnapshotUseCase(tokyoDeviceTime)(
+            categories = listOf(cat),
+            templates = listOf(laTask),
+            occurrences = listOf(laOcc),
+        )
+        assertTrue(
+            "2026-01-05 in America/Los_Angeles must not be marked overdue while it is still Jan 5 in LA",
+            snapshot.overdueOccurrences.none { it.id == laOcc.id },
+        )
+
+        // 3. Explicit JSON null values in TaskOsConverters must not throw
+        val converters = com.example.data.local.converter.TaskOsConverters()
+        val reminder = converters.toReminderPreferences(
+            """{"remindersEnabled":true,"defaultStartReminderMinutesBefore":15,"defaultDeadlineReminderMinutesBefore":30,"recurringReminderIntervalMinutes":null}""",
+        )
+        assertEquals(null, reminder.recurringReminderIntervalMinutes)
+        val backup = converters.toBackupPreferences(
+            """{"passwordEncryptionEnabled":false,"lastManualBackupUri":null}""",
+        )
+        assertEquals(null, backup.lastManualBackupUri)
+    }
 }

@@ -88,6 +88,14 @@ object ScheduleDateHelper {
         return timestampFormatter.format(zoned)
     }
 
+    fun formatTimeOfDay(
+        epochMillis: Long,
+        timezoneId: String = ZoneId.systemDefault().id,
+    ): String {
+        val zoned = Instant.ofEpochMilli(epochMillis).atZone(safeZoneId(timezoneId))
+        return timeFormatter.format(zoned)
+    }
+
     fun formatPreviewDate(date: LocalDate): String = shortDateFormatter.format(date)
 
     fun isValidTime(value: String): Boolean = parseTime(value) != null

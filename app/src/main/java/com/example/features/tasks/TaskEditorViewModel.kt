@@ -31,7 +31,7 @@ data class TaskEditorUiState(
     val isLoading: Boolean = true,
     val isEditMode: Boolean = false,
     val draft: TaskDraft = TaskDraft(),
-    val todayDate: LocalDate = LocalDate.now(),
+    val todayDate: LocalDate = LocalDate.EPOCH,
     val upcomingPreviewDates: List<LocalDate> = emptyList(),
     val categories: List<Category> = emptyList(),
     val availableSections: List<Section> = emptyList(),
@@ -91,7 +91,11 @@ class TaskEditorViewModel(
                         scheduledEndTime = existing.scheduledEndTime.orEmpty(),
                         timezoneId = existing.timezoneId,
                         recurrenceType = existing.recurrenceType,
-                        recurrenceStartDate = recConfig.startDate.orEmpty(),
+                        recurrenceStartDate = if (existing.recurrenceType == RecurrenceType.NONE) {
+                            ""
+                        } else {
+                            recConfig.startDate.orEmpty()
+                        },
                         recurrenceEndDate = recConfig.endDate.orEmpty(),
                         recurrenceIntervalInput = recConfig.interval.coerceAtLeast(1).toString(),
                         recurrenceDaysOfWeek = recConfig.daysOfWeek,
@@ -180,10 +184,15 @@ class TaskEditorViewModel(
                 .ifEmpty { current.scheduledDate.trim() }
                 .let { ScheduleDateHelper.parseIsoDate(it) ?: today }
 
-            val defaultStart = if (type != RecurrenceType.NONE && current.recurrenceStartDate.isBlank()) {
-                anchorDate.toString()
+            val defaultScheduledDate = if (type == RecurrenceType.NONE) {
+                current.scheduledDate.ifBlank { current.recurrenceStartDate }
             } else {
-                current.recurrenceStartDate
+                current.scheduledDate
+            }
+            val defaultStart = when {
+                type == RecurrenceType.NONE -> ""
+                current.recurrenceStartDate.isBlank() -> anchorDate.toString()
+                else -> current.recurrenceStartDate
             }
             val defaultDays = if (type == RecurrenceType.WEEKLY && current.recurrenceDaysOfWeek.isEmpty()) {
                 setOf(anchorDate.dayOfWeek.value)
@@ -207,6 +216,7 @@ class TaskEditorViewModel(
 
             current.copy(
                 recurrenceType = type,
+                scheduledDate = defaultScheduledDate,
                 recurrenceStartDate = defaultStart,
                 recurrenceDaysOfWeek = defaultDays,
                 recurrenceDayOfMonthInput = defaultDom,
