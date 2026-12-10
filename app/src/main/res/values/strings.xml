@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">TaskOS</string>
+
+    <!-- Bottom / Rail Navigation -->
+    <string name="nav_dashboard">Today</string>
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_analytics">Insights</string>
+    <string name="nav_rankings">Ranks</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Secondary Route Titles -->
+    <string name="title_categories">Categories &amp; Sections</string>
+    <string name="title_calendar">Schedule</string>
+    <string name="title_streaks">Streaks</string>
+    <string name="title_backup">Backup &amp; Restore</string>
+
+    <!-- Milestone 0 Shell Copy -->
+    <string name="cd_navigate_back">Navigate back</string>
+    <string name="cd_open_schedule">Open schedule</string>
+    <string name="cd_open_categories">Open categories</string>
+    <string name="cd_open_streaks">Open streaks</string>
+    <string name="cd_open_backup">Open backup and restore</string>
+    <string name="m0_foundation_badge">Milestone 0 · Foundation Ready</string>
+    <string name="m0_offline_badge">100% Offline · Local-First</string>
+    <string name="m0_dashboard_headline">Productivity Operating System</string>
+    <string name="m0_dashboard_subtitle">Modular MVVM architecture, adaptive design system, and navigation shell are initialized and ready for Milestone 1 data models.</string>
+    <string name="m0_quick_routes_title">Architecture Modules</string>
+    <string name="m0_placeholder_note">Feature implementation is intentionally deferred to upcoming milestones.</string>
+</resources>

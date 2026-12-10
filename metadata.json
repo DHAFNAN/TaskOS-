@@ -1,0 +1,6 @@
+{
+  "name": "TaskOS",
+  "description": "Offline-first gamified personal productivity and task management Android application.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

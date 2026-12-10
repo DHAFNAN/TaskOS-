@@ -1,0 +1,34 @@
+# TaskOS Architecture
+
+## 1. Architectural Pattern
+
+TaskOS follows **MVVM with Clean Architecture** across three logical layers inside the `com.example` Android namespace:
+
+1. **Presentation (`features/*`, `core/navigation`, `core/theme`)**:
+   - Jetpack Compose Material 3 UI with adaptive navigation (`NavigationBar` on compact screens, `NavigationRail` on medium/expanded screens).
+   - `ViewModel` + `StateFlow` collected lifecycle-safely via `collectAsStateWithLifecycle()`.
+2. **Domain (`domain/models`, `domain/usecases`, `domain/engines`)**:
+   - Pure Kotlin business logic independent of Android framework or Room entities.
+   - Dedicated engines:
+     - `RecurrenceEngine`: Template-to-occurrence generation with timezone and overnight safety.
+     - `ScoringEngine`: Hybrid window-based scoring with immutable ledger policy.
+     - `StreakEngine`: Occurrence-based (not calendar-day) streaks across task, category, and global scopes.
+     - `CarryOverEngine`: Forward carry-over without retroactively altering missed-schedule streaks.
+     - `RankEngine`: Points-based rank progression and achievements.
+3. **Data (`data/local`, `data/repository`, `data/backup`, `core/database`)**:
+   - Room + SQLite local persistence (Milestone 1) behind repository interfaces so future optional cloud sync adapters can be added without modifying domain rules or UI.
+
+## 2. Key Technical Decisions (Milestone 0)
+
+- **Android Namespace & Application ID**: Preserves `com.example` as the Gradle/R-class namespace while assigning a unique `applicationId` (`com.aistudio.taskos.vkmxqr`) for device and store isolation.
+- **Zero Paid/Cloud Dependencies**: Firebase and unnecessary network libraries are excluded/disabled. All persistence, scheduling, and scoring work fully offline.
+- **Bundled Typography**: `Plus Jakarta Sans`, `Inter`, and `JetBrains Mono` are bundled locally in `app/src/main/res/font/` for reliable offline rendering.
+- **Clock & Timezone Abstraction**: `TimeProvider` wraps system time and timezone IDs so upcoming scoring and recurrence engines can enforce explicit offline-event timestamp policies and deterministic unit tests.
+
+## 3. Android Platform Constraints & Free Alternatives
+
+- **Automatic Google Drive Backups (Planned for Milestone 7)**:
+  - Android's Storage Access Framework (SAF) `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT` grants user-selected file access cleanly for manual Drive or local exports, but Android does not guarantee indefinite silent background uploads to arbitrary Drive folders via SAF alone.
+  - For Milestone 7, manual backups use SAF (`ActivityResultContracts.CreateDocument` / `OpenDocument`), automatic local daily backups (retaining the latest 7 files) use `WorkManager` in app-managed/SAF-persisted storage, and automatic Google Drive backups require explicit Google OAuth (`drive.appdata` or `drive.file` scope) with user consent and WorkManager retry/failure notifications.
+- **Exact Reminders (Planned for Milestone 6)**:
+  - Android 12+ restricts `SCHEDULE_EXACT_ALARM` / `POST_NOTIFICATIONS` (Android 13+). Milestone 6 will request runtime notification permissions gracefully and fall back to inexact/WorkManager scheduling if exact alarm permission is denied.
