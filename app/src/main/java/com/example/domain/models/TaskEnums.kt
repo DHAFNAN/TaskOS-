@@ -42,6 +42,22 @@ enum class CarryOverOverride {
     DISABLED,
 }
 
+enum class CarryOverDestinationPolicy {
+    NEXT_DAY,
+    NEXT_AVAILABLE_DAY,
+}
+
+enum class CarryOverDestinationOverride {
+    INHERIT_GLOBAL,
+    NEXT_DAY,
+    NEXT_AVAILABLE_DAY,
+}
+
+enum class CompletionEventType {
+    COMPLETED,
+    UNDONE,
+}
+
 enum class OccurrenceStatus {
     PENDING,
     IN_PROGRESS,

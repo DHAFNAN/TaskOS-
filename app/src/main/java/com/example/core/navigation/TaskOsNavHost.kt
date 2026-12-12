@@ -378,6 +378,7 @@ fun TaskOsNavHost(
                     recordTaskProgressUseCase = appContainer.recordTaskProgressUseCase,
                     completeTaskOccurrenceUseCase = appContainer.completeTaskOccurrenceUseCase,
                     undoTaskCompletionUseCase = appContainer.undoTaskCompletionUseCase,
+                    userSettingsRepository = appContainer.userSettingsRepository,
                 ),
             )
             TaskDetailScreen(
@@ -421,6 +422,7 @@ fun TaskOsNavHost(
                     saveTaskUseCase = appContainer.saveTaskUseCase,
                     previewRecurrenceDatesUseCase = appContainer.previewRecurrenceDatesUseCase,
                     timeProvider = appContainer.timeProvider,
+                    userSettingsRepository = appContainer.userSettingsRepository,
                 ),
             )
             TaskEditorScreen(

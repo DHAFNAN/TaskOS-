@@ -31,6 +31,12 @@ interface RecurrenceEngine {
         rangeEnd: LocalDate,
     ): List<LocalDate>
 
+    fun findNextEligibleDate(
+        template: TaskTemplate,
+        afterDate: LocalDate,
+        maxHorizonDays: Long = DEFAULT_NEXT_ELIGIBLE_HORIZON_DAYS,
+    ): LocalDate?
+
     fun previewOccurrenceDates(
         template: TaskTemplate,
         fromDate: LocalDate,
@@ -68,6 +74,7 @@ interface RecurrenceEngine {
     companion object {
         const val DEFAULT_HORIZON_DAYS = 30
         const val DEFAULT_PREVIEW_COUNT = 6
+        const val DEFAULT_NEXT_ELIGIBLE_HORIZON_DAYS = 1465L
         const val PRIMARY_SLOT_KEY = "PRIMARY"
 
         fun deterministicOccurrenceId(
@@ -94,9 +101,39 @@ class DefaultRecurrenceEngine : RecurrenceEngine {
         template: TaskTemplate,
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
+    ): List<LocalDate> = collectEligibleDates(
+        template = template,
+        rangeStart = rangeStart,
+        rangeEnd = rangeEnd,
+        maxResults = null,
+    )
+
+    override fun findNextEligibleDate(
+        template: TaskTemplate,
+        afterDate: LocalDate,
+        maxHorizonDays: Long,
+    ): LocalDate? {
+        if (maxHorizonDays <= 0L) return null
+        if (!template.isActive || template.archivedAt != null) return null
+        val rangeStart = afterDate.plusDays(1)
+        val rangeEnd = afterDate.plusDays(maxHorizonDays)
+        return collectEligibleDates(
+            template = template,
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            maxResults = 1,
+        ).firstOrNull()
+    }
+
+    private fun collectEligibleDates(
+        template: TaskTemplate,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        maxResults: Int?,
     ): List<LocalDate> {
         if (rangeEnd.isBefore(rangeStart)) return emptyList()
         if (!template.isActive || template.archivedAt != null) return emptyList()
+        if (maxResults != null && maxResults <= 0) return emptyList()
 
         val config = template.recurrenceConfiguration
         val anchorStart = resolveAnchorStartDate(template)
@@ -137,6 +174,7 @@ class DefaultRecurrenceEngine : RecurrenceEngine {
                     if (maxOcc != null && totalEmittedFromAnchor > maxOcc) break
                     if (!current.isBefore(rangeStart)) {
                         collected.add(current)
+                        if (maxResults != null && collected.size >= maxResults) break
                     }
                     current = current.plusDays(interval.toLong())
                 }
@@ -162,6 +200,7 @@ class DefaultRecurrenceEngine : RecurrenceEngine {
                         if (maxOcc != null && totalEmittedFromAnchor > maxOcc) break@loop
                         if (!candidate.isBefore(rangeStart)) {
                             collected.add(candidate)
+                            if (maxResults != null && collected.size >= maxResults) break@loop
                         }
                     }
                     weekMonday = weekMonday.plusWeeks(interval.toLong())
@@ -186,6 +225,7 @@ class DefaultRecurrenceEngine : RecurrenceEngine {
                         if (maxOcc != null && totalEmittedFromAnchor > maxOcc) break
                         if (!candidate.isBefore(rangeStart)) {
                             collected.add(candidate)
+                            if (maxResults != null && collected.size >= maxResults) break
                         }
                     }
                     currentYm = currentYm.plusMonths(interval.toLong())
@@ -211,6 +251,7 @@ class DefaultRecurrenceEngine : RecurrenceEngine {
                         if (maxOcc != null && totalEmittedFromAnchor > maxOcc) break
                         if (!candidate.isBefore(rangeStart)) {
                             collected.add(candidate)
+                            if (maxResults != null && collected.size >= maxResults) break
                         }
                     }
                     currentYear += interval

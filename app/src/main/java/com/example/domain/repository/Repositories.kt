@@ -14,6 +14,7 @@ import com.example.domain.models.RankProgress
 import com.example.domain.models.Section
 import com.example.domain.models.StreakRecord
 import com.example.domain.models.TaskCompletion
+import com.example.domain.models.TaskCompletionEvent
 import com.example.domain.models.TaskOccurrence
 import com.example.domain.models.TaskTemplate
 import com.example.domain.models.UserSettings
@@ -117,6 +118,10 @@ interface TaskRepository : TaskOsRepository {
     )
     fun observeProgressLogsForOccurrence(occurrenceId: String): Flow<List<com.example.domain.models.TaskProgressLog>>
     suspend fun getProgressLogsForOccurrence(occurrenceId: String): List<com.example.domain.models.TaskProgressLog>
+
+    suspend fun getCompletionEventsForOccurrence(occurrenceId: String): List<TaskCompletionEvent>
+    fun observeCompletionEventsForOccurrence(occurrenceId: String): Flow<List<TaskCompletionEvent>>
+    fun observeCompletionEventsForTemplate(templateId: String): Flow<List<TaskCompletionEvent>>
 }
 
 interface LedgerRepository : TaskOsRepository {

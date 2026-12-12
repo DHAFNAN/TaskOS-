@@ -36,7 +36,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.domain.models.CarryOverDestinationOverride
+import com.example.domain.models.CarryOverDestinationPolicy
 import com.example.domain.models.CarryOverOverride
+import com.example.domain.models.CompletionEventType
 import com.example.domain.models.CompletionPolicy
 import com.example.domain.models.MeasurementType
 import com.example.domain.models.OccurrenceStatus
@@ -347,6 +350,31 @@ fun carryOverLabel(override: CarryOverOverride): String = when (override) {
     CarryOverOverride.INHERIT_GLOBAL -> "Inherit global"
     CarryOverOverride.ENABLED -> "Enabled"
     CarryOverOverride.DISABLED -> "Disabled"
+}
+
+fun carryOverDestinationPolicyLabel(policy: CarryOverDestinationPolicy): String = when (policy) {
+    CarryOverDestinationPolicy.NEXT_DAY -> "Next Day"
+    CarryOverDestinationPolicy.NEXT_AVAILABLE_DAY -> "Next Available Scheduled Day"
+}
+
+fun carryOverDestinationOverrideLabel(
+    override: CarryOverDestinationOverride,
+    globalPolicy: CarryOverDestinationPolicy? = null,
+): String = when (override) {
+    CarryOverDestinationOverride.INHERIT_GLOBAL -> {
+        if (globalPolicy != null) {
+            "Inherit global (${carryOverDestinationPolicyLabel(globalPolicy)})"
+        } else {
+            "Inherit global"
+        }
+    }
+    CarryOverDestinationOverride.NEXT_DAY -> "Next Day"
+    CarryOverDestinationOverride.NEXT_AVAILABLE_DAY -> "Next Available Scheduled Day"
+}
+
+fun completionEventLabel(eventType: CompletionEventType): String = when (eventType) {
+    CompletionEventType.COMPLETED -> "Completed"
+    CompletionEventType.UNDONE -> "Undone"
 }
 
 fun measurementSummary(template: TaskTemplate): String {

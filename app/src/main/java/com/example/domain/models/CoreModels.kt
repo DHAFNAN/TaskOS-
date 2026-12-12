@@ -51,6 +51,7 @@ data class TaskTemplate(
     val recurrenceType: RecurrenceType = RecurrenceType.NONE,
     val recurrenceConfiguration: RecurrenceConfiguration = RecurrenceConfiguration(),
     val carryOverOverride: CarryOverOverride = CarryOverOverride.INHERIT_GLOBAL,
+    val carryOverDestinationOverride: CarryOverDestinationOverride = CarryOverDestinationOverride.INHERIT_GLOBAL,
     val carryOverExpirationHours: Int? = null,
     val customScoringConfiguration: ScoringConfiguration? = null,
     val customReminderPreferences: ReminderPreferences? = null,
@@ -110,6 +111,19 @@ data class TaskProgressLog(
     val createdAt: Long,
 ) : DomainModel
 
+data class TaskCompletionEvent(
+    val id: String,
+    val occurrenceId: String,
+    val completionId: String? = null,
+    val eventType: CompletionEventType,
+    val completionStatus: CompletionStatus,
+    val measurementValue: Double? = null,
+    val completionSource: CompletionSource = CompletionSource.USER_MANUAL,
+    val recordedAt: Long,
+    val idempotencyKey: String,
+    val createdAt: Long,
+) : DomainModel
+
 data class PointTransaction(
     val id: String,
     val localProfileId: String = DEFAULT_LOCAL_PROFILE_ID,
@@ -136,6 +150,7 @@ data class UserSettings(
     val defaultTimezone: String,
     val globalCarryOverEnabled: Boolean = true,
     val globalCarryOverExpirationHours: Int = 24,
+    val globalCarryOverDestinationPolicy: CarryOverDestinationPolicy = CarryOverDestinationPolicy.NEXT_DAY,
     val defaultScoringConfiguration: ScoringConfiguration = ScoringConfiguration(),
     val reminderPreferences: ReminderPreferences = ReminderPreferences(),
     val backupPreferences: BackupPreferences = BackupPreferences(),

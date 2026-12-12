@@ -7,5 +7,5 @@ package com.example.core.database
 object DatabaseContract {
     const val DATABASE_NAME = "taskos.db"
     const val INITIAL_SCHEMA_VERSION = 1
-    const val CURRENT_SCHEMA_VERSION = 3
+    const val CURRENT_SCHEMA_VERSION = 4
 }

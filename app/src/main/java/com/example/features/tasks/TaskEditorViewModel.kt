@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.common.ScheduleDateHelper
 import com.example.core.common.TimeProvider
 import com.example.domain.engines.DefaultRecurrenceEngine
+import com.example.domain.models.CarryOverDestinationPolicy
 import com.example.domain.models.Category
 import com.example.domain.models.MeasurementType
 import com.example.domain.models.MeasurementUnit
@@ -13,6 +14,7 @@ import com.example.domain.models.RecurrenceType
 import com.example.domain.models.Section
 import com.example.domain.repository.CategoryRepository
 import com.example.domain.repository.TaskRepository
+import com.example.domain.repository.UserSettingsRepository
 import com.example.domain.usecases.DomainResult
 import com.example.domain.usecases.PreviewRecurrenceDatesUseCase
 import com.example.domain.usecases.SaveTaskUseCase
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -36,6 +39,7 @@ data class TaskEditorUiState(
     val categories: List<Category> = emptyList(),
     val availableSections: List<Section> = emptyList(),
     val measurementUnits: List<MeasurementUnit> = emptyList(),
+    val globalCarryOverDestinationPolicy: CarryOverDestinationPolicy = CarryOverDestinationPolicy.NEXT_DAY,
     val fieldErrors: Map<String, String> = emptyMap(),
     val isSaving: Boolean = false,
     val isSaved: Boolean = false,
@@ -49,6 +53,7 @@ class TaskEditorViewModel(
     private val saveTaskUseCase: SaveTaskUseCase,
     private val previewRecurrenceDatesUseCase: PreviewRecurrenceDatesUseCase,
     private val timeProvider: TimeProvider,
+    userSettingsRepository: UserSettingsRepository? = null,
 ) : ViewModel() {
 
     private val draftState = MutableStateFlow(
@@ -106,6 +111,7 @@ class TaskEditorViewModel(
                         yearlyLeapDayPolicy = recConfig.yearlyLeapDayPolicy,
                         recurrenceMaxOccurrencesInput = recConfig.maxOccurrences?.toString().orEmpty(),
                         carryOverOverride = existing.carryOverOverride,
+                        carryOverDestinationOverride = existing.carryOverDestinationOverride,
                         carryOverExpirationHoursInput = existing.carryOverExpirationHours?.toString().orEmpty(),
                         customScoringEnabled = existing.customScoringConfiguration != null,
                         onTimePointsInput = (existing.customScoringConfiguration?.onTimePoints ?: 100).toString(),
@@ -123,13 +129,26 @@ class TaskEditorViewModel(
         }
     }
 
+    private val settingsFlow = userSettingsRepository?.observeSettings()
+        ?: flowOf(
+            com.example.domain.models.UserSettings(
+                defaultTimezone = timeProvider.currentTimeZoneId(),
+                createdAt = 0L,
+                updatedAt = 0L,
+            ),
+        )
+
     val uiState: StateFlow<TaskEditorUiState> = combine(
-        categoryRepository.observeActiveCategories(),
-        categoryRepository.observeAllActiveSections(),
-        taskRepository.observeMeasurementUnits(),
+        combine(
+            categoryRepository.observeActiveCategories(),
+            categoryRepository.observeAllActiveSections(),
+            taskRepository.observeMeasurementUnits(),
+        ) { categories, sections, units -> Triple(categories, sections, units) },
         draftState,
-        combine(errorsState, statusState) { errors, status -> errors to status },
-    ) { categories, sections, units, draft, (errors, status) ->
+        settingsFlow,
+        errorsState,
+        statusState,
+    ) { (categories, sections, units), draft, settings, errors, status ->
         val resolvedCategoryId = when {
             draft.categoryId.isNotBlank() -> draft.categoryId
             categories.size == 1 && templateId == null -> categories.first().id
@@ -155,6 +174,7 @@ class TaskEditorViewModel(
             categories = categories,
             availableSections = sections.filter { it.categoryId == activeDraft.categoryId },
             measurementUnits = units,
+            globalCarryOverDestinationPolicy = settings.globalCarryOverDestinationPolicy,
             fieldErrors = errors,
             isSaving = status.second,
             isSaved = status.third,
@@ -302,6 +322,7 @@ class TaskEditorViewModel(
             saveTaskUseCase: SaveTaskUseCase,
             previewRecurrenceDatesUseCase: PreviewRecurrenceDatesUseCase? = null,
             timeProvider: TimeProvider,
+            userSettingsRepository: UserSettingsRepository? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -315,6 +336,7 @@ class TaskEditorViewModel(
                     saveTaskUseCase = saveTaskUseCase,
                     previewRecurrenceDatesUseCase = previewUseCase,
                     timeProvider = timeProvider,
+                    userSettingsRepository = userSettingsRepository,
                 ) as T
             }
         }

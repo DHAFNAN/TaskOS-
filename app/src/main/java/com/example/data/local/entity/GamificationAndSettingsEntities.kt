@@ -10,6 +10,7 @@ import com.example.domain.models.BackupDestinationType
 import com.example.domain.models.BackupPreferences
 import com.example.domain.models.BackupStatus
 import com.example.domain.models.BackupType
+import com.example.domain.models.CarryOverDestinationPolicy
 import com.example.domain.models.GamificationScopeType
 import com.example.domain.models.PointTransactionType
 import com.example.domain.models.ReminderPreferences
@@ -50,6 +51,7 @@ data class UserSettingsEntity(
     val defaultTimezone: String,
     val globalCarryOverEnabled: Boolean,
     val globalCarryOverExpirationHours: Int,
+    val globalCarryOverDestinationPolicy: CarryOverDestinationPolicy = CarryOverDestinationPolicy.NEXT_DAY,
     val defaultScoringConfiguration: ScoringConfiguration,
     val reminderPreferences: ReminderPreferences,
     val backupPreferences: BackupPreferences,

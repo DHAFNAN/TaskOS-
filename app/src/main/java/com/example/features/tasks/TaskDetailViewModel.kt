@@ -3,13 +3,17 @@ package com.example.features.tasks
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.domain.models.CarryOverDestinationPolicy
 import com.example.domain.models.Category
 import com.example.domain.models.Section
+import com.example.domain.models.TaskCompletionEvent
 import com.example.domain.models.TaskOccurrence
 import com.example.domain.models.TaskPriority
 import com.example.domain.models.TaskTemplate
+import com.example.domain.models.UserSettings
 import com.example.domain.repository.CategoryRepository
 import com.example.domain.repository.TaskRepository
+import com.example.domain.repository.UserSettingsRepository
 import com.example.domain.usecases.ArchiveTaskUseCase
 import com.example.domain.usecases.CompleteTaskOccurrenceUseCase
 import com.example.domain.usecases.DomainResult
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -32,6 +37,8 @@ data class TaskDetailUiState(
     val category: Category? = null,
     val section: Section? = null,
     val occurrences: List<TaskOccurrence> = emptyList(),
+    val completionEventsByOccurrenceId: Map<String, List<TaskCompletionEvent>> = emptyMap(),
+    val globalCarryOverDestinationPolicy: CarryOverDestinationPolicy = CarryOverDestinationPolicy.NEXT_DAY,
     val errorMessage: String? = null,
 )
 
@@ -46,27 +53,44 @@ class TaskDetailViewModel(
     private val recordTaskProgressUseCase: RecordTaskProgressUseCase,
     private val completeTaskOccurrenceUseCase: CompleteTaskOccurrenceUseCase,
     private val undoTaskCompletionUseCase: UndoTaskCompletionUseCase,
+    userSettingsRepository: UserSettingsRepository? = null,
 ) : ViewModel() {
 
     private val _errorMessage = MutableStateFlow<String?>(null)
 
+    private val settingsFlow = userSettingsRepository?.observeSettings()
+        ?: flowOf(
+            UserSettings(
+                defaultTimezone = "UTC",
+                createdAt = 0L,
+                updatedAt = 0L,
+            ),
+        )
+
     val uiState: StateFlow<TaskDetailUiState> = combine(
-        taskRepository.observeAllTemplates().map { list ->
-            list.firstOrNull { it.id == templateId }
-        },
-        categoryRepository.observeAllCategories(),
-        categoryRepository.observeAllActiveSections(),
+        combine(
+            taskRepository.observeAllTemplates().map { list ->
+                list.firstOrNull { it.id == templateId }
+            },
+            categoryRepository.observeAllCategories(),
+            categoryRepository.observeAllActiveSections(),
+        ) { template, categories, sections -> Triple(template, categories, sections) },
         taskRepository.observeOccurrencesForTemplate(templateId),
+        taskRepository.observeCompletionEventsForTemplate(templateId),
+        settingsFlow,
         _errorMessage,
-    ) { template, categories, sections, occurrences, errorMsg ->
+    ) { (template, categories, sections), occurrences, completionEvents, settings, errorMsg ->
         val category = template?.let { tpl -> categories.firstOrNull { it.id == tpl.categoryId } }
         val section = template?.sectionId?.let { sid -> sections.firstOrNull { it.id == sid } }
+        val eventsByOccurrence = completionEvents.groupBy { it.occurrenceId }
         TaskDetailUiState(
             isLoading = false,
             template = template,
             category = category,
             section = section,
             occurrences = occurrences,
+            completionEventsByOccurrenceId = eventsByOccurrence,
+            globalCarryOverDestinationPolicy = settings.globalCarryOverDestinationPolicy,
             errorMessage = errorMsg,
         )
     }.stateIn(
@@ -139,6 +163,7 @@ class TaskDetailViewModel(
             recordTaskProgressUseCase: RecordTaskProgressUseCase,
             completeTaskOccurrenceUseCase: CompleteTaskOccurrenceUseCase,
             undoTaskCompletionUseCase: UndoTaskCompletionUseCase,
+            userSettingsRepository: UserSettingsRepository? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -153,6 +178,7 @@ class TaskDetailViewModel(
                     recordTaskProgressUseCase = recordTaskProgressUseCase,
                     completeTaskOccurrenceUseCase = completeTaskOccurrenceUseCase,
                     undoTaskCompletionUseCase = undoTaskCompletionUseCase,
+                    userSettingsRepository = userSettingsRepository,
                 ) as T
             }
         }

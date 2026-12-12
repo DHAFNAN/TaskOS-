@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.core.common.TimeProvider
+import com.example.domain.models.CarryOverDestinationPolicy
 import com.example.domain.models.UserSettings
 import com.example.domain.repository.UserSettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     val isLoading: Boolean = true,
     val globalCarryOverEnabled: Boolean = true,
+    val globalCarryOverDestinationPolicy: CarryOverDestinationPolicy = CarryOverDestinationPolicy.NEXT_DAY,
     val expirationHoursInput: String = "24",
     val expirationHoursError: String? = null,
     val statusMessage: String? = null,
@@ -39,6 +41,7 @@ class SettingsViewModel(
                     current.copy(
                         isLoading = false,
                         globalCarryOverEnabled = settings.globalCarryOverEnabled,
+                        globalCarryOverDestinationPolicy = settings.globalCarryOverDestinationPolicy,
                         expirationHoursInput = if (current.isLoading) {
                             settings.globalCarryOverExpirationHours.toString()
                         } else {
@@ -62,6 +65,27 @@ class SettingsViewModel(
                 it.copy(
                     globalCarryOverEnabled = enabled,
                     statusMessage = if (enabled) "Global carry-over enabled." else "Global carry-over disabled.",
+                )
+            }
+        }
+    }
+
+    fun setGlobalCarryOverDestinationPolicy(policy: CarryOverDestinationPolicy) {
+        viewModelScope.launch {
+            val base = latestSettings ?: userSettingsRepository.getOrCreateDefaultSettings()
+            val updated = base.copy(
+                globalCarryOverDestinationPolicy = policy,
+                updatedAt = timeProvider.currentTimeMillis(),
+            )
+            userSettingsRepository.saveSettings(updated)
+            val label = when (policy) {
+                CarryOverDestinationPolicy.NEXT_DAY -> "Next Day"
+                CarryOverDestinationPolicy.NEXT_AVAILABLE_DAY -> "Next Available Scheduled Day"
+            }
+            _uiState.update {
+                it.copy(
+                    globalCarryOverDestinationPolicy = policy,
+                    statusMessage = "Default carry-over destination set to $label.",
                 )
             }
         }

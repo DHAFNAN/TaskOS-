@@ -498,6 +498,169 @@ class ExecutionUseCasesTest {
         awaitCondition { userSettingsRepository.getOrCreateDefaultSettings().globalCarryOverExpirationHours == 36 }
         assertNull(vm.uiState.value.expirationHoursError)
         assertEquals(36, userSettingsRepository.getOrCreateDefaultSettings().globalCarryOverExpirationHours)
+
+        vm.setGlobalCarryOverDestinationPolicy(com.example.domain.models.CarryOverDestinationPolicy.NEXT_AVAILABLE_DAY)
+        awaitCondition {
+            userSettingsRepository.getOrCreateDefaultSettings().globalCarryOverDestinationPolicy ==
+                com.example.domain.models.CarryOverDestinationPolicy.NEXT_AVAILABLE_DAY
+        }
+        assertEquals(
+            com.example.domain.models.CarryOverDestinationPolicy.NEXT_AVAILABLE_DAY,
+            userSettingsRepository.getOrCreateDefaultSettings().globalCarryOverDestinationPolicy,
+        )
+    }
+
+    @Test
+    fun `completion history preserves COMPLETED and UNDONE events across multiple cycles with strict idempotency`() = runTest {
+        insertTemplate(id = "tpl_hist", type = MeasurementType.QUANTITY, target = 10.0, policy = CompletionPolicy.PROPORTIONAL)
+        insertOccurrence(id = "occ_hist", templateId = "tpl_hist", type = MeasurementType.QUANTITY, target = 10.0, policy = CompletionPolicy.PROPORTIONAL)
+
+        // Log partial progress then complete (partial completion)
+        currentTime = 10_000L
+        assertTrue(recordTaskProgressUseCase("occ_hist", 4.0) is DomainResult.Success)
+        currentTime = 20_000L
+        assertTrue(completeTaskOccurrenceUseCase("occ_hist") is DomainResult.Success)
+
+        val firstCompletion = taskRepository.getCompletionForOccurrence("occ_hist")
+        assertNotNull(firstCompletion)
+        val eventsAfterFirstComplete = taskRepository.getCompletionEventsForOccurrence("occ_hist")
+        assertEquals(1, eventsAfterFirstComplete.size)
+        assertEquals(com.example.domain.models.CompletionEventType.COMPLETED, eventsAfterFirstComplete[0].eventType)
+        assertEquals(firstCompletion?.id, eventsAfterFirstComplete[0].completionId)
+        assertEquals(com.example.domain.models.CompletionStatus.PARTIAL, eventsAfterFirstComplete[0].completionStatus)
+        assertEquals(4.0, eventsAfterFirstComplete[0].measurementValue ?: 0.0, 0.001)
+        assertEquals(20_000L, eventsAfterFirstComplete[0].recordedAt)
+
+        // Duplicate complete call on already-COMPLETED occurrence must NOT emit a duplicate event
+        currentTime = 25_000L
+        assertTrue(completeTaskOccurrenceUseCase("occ_hist") is DomainResult.Success)
+        assertEquals(1, taskRepository.getCompletionEventsForOccurrence("occ_hist").size)
+
+        // Undo completion -> active projection deleted, UNDONE event appended preserving original completion snapshot
+        currentTime = 30_000L
+        val undo1 = undoTaskCompletionUseCase("occ_hist")
+        assertTrue(undo1 is DomainResult.Success)
+        assertNull(taskRepository.getCompletionForOccurrence("occ_hist"))
+
+        val eventsAfterUndo1 = taskRepository.getCompletionEventsForOccurrence("occ_hist")
+        assertEquals(2, eventsAfterUndo1.size)
+        assertEquals(com.example.domain.models.CompletionEventType.UNDONE, eventsAfterUndo1[1].eventType)
+        assertEquals(firstCompletion?.id, eventsAfterUndo1[1].completionId)
+        assertEquals(com.example.domain.models.CompletionStatus.PARTIAL, eventsAfterUndo1[1].completionStatus)
+        assertEquals(4.0, eventsAfterUndo1[1].measurementValue ?: 0.0, 0.001)
+        assertEquals(30_000L, eventsAfterUndo1[1].recordedAt)
+
+        // Repeated undo on restored PARTIAL occurrence must be rejected and emit 0 duplicate events
+        currentTime = 35_000L
+        val repeatedUndo = undoTaskCompletionUseCase("occ_hist")
+        assertTrue(repeatedUndo is DomainResult.ValidationError)
+        assertEquals(2, taskRepository.getCompletionEventsForOccurrence("occ_hist").size)
+
+        // Log remaining 6.0 -> auto-completes (2nd completion)
+        currentTime = 40_000L
+        assertTrue(recordTaskProgressUseCase("occ_hist", 6.0) is DomainResult.Success)
+        val secondCompletion = taskRepository.getCompletionForOccurrence("occ_hist")
+        assertNotNull(secondCompletion)
+        assertTrue(secondCompletion?.id != firstCompletion?.id)
+
+        // Undo 2nd completion and re-complete manually (3rd completion)
+        currentTime = 50_000L
+        assertTrue(undoTaskCompletionUseCase("occ_hist") is DomainResult.Success)
+        currentTime = 60_000L
+        assertTrue(completeTaskOccurrenceUseCase("occ_hist") is DomainResult.Success)
+
+        val finalEvents = taskRepository.getCompletionEventsForOccurrence("occ_hist")
+        assertEquals(
+            listOf(
+                com.example.domain.models.CompletionEventType.COMPLETED,
+                com.example.domain.models.CompletionEventType.UNDONE,
+                com.example.domain.models.CompletionEventType.COMPLETED,
+                com.example.domain.models.CompletionEventType.UNDONE,
+                com.example.domain.models.CompletionEventType.COMPLETED,
+            ),
+            finalEvents.map { it.eventType },
+        )
+
+        // Progress logs survived all undo/re-complete cycles
+        val logs = taskRepository.getProgressLogsForOccurrence("occ_hist")
+        assertEquals(2, logs.size)
+        assertEquals(10.0, logs.sumOf { it.measurementValue }, 0.001)
+
+        // Active completion projection remains strictly 1:1
+        assertNotNull(taskRepository.getCompletionForOccurrence("occ_hist"))
+        assertEquals(0L, ledgerRepository.getTotalPoints())
+    }
+
+    @Test
+    fun `completion history and progress logs survive persistent database close and reopen`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "m4_completion_history_reopen.db"
+        val dbFile = context.getDatabasePath(dbName)
+        if (dbFile.exists()) dbFile.delete()
+
+        val db1 = androidx.room.Room.databaseBuilder(context, TaskOsDatabase::class.java, dbName)
+            .addMigrations(*com.example.data.local.db.TaskOsDatabaseMigrations.ALL_MIGRATIONS)
+            .addCallback(TaskOsDatabase.immutabilityCallback())
+            .allowMainThreadQueries()
+            .build()
+        val repo1 = LocalTaskRepository(db1, db1.taskDao(), db1.ledgerDao(), dispatchers, timeProvider)
+        db1.openHelper.writableDatabase.execSQL(
+            "INSERT INTO categories (id, name, description, color, icon, createdAt, updatedAt) VALUES ('cat_ch', 'Focus', '', 123, 'star', 100, 100)",
+        )
+        repo1.createTemplate(
+            TaskTemplate(
+                id = "tpl_ch",
+                categoryId = "cat_ch",
+                title = "Read",
+                measurementType = MeasurementType.YES_NO,
+                timezoneId = "UTC",
+                recurrenceType = RecurrenceType.NONE,
+                recurrenceConfiguration = RecurrenceConfiguration(startDate = "2026-03-10"),
+                createdAt = 1000L,
+                updatedAt = 1000L,
+            ),
+        )
+        repo1.createOccurrence(
+            TaskOccurrence(
+                id = "occ_ch",
+                taskTemplateId = "tpl_ch",
+                categoryId = "cat_ch",
+                templateTitleSnapshot = "Read",
+                measurementTypeSnapshot = MeasurementType.YES_NO,
+                scheduledDate = "2026-03-10",
+                timezoneId = "UTC",
+                status = OccurrenceStatus.PENDING,
+                createdAt = 1000L,
+                updatedAt = 1000L,
+            ),
+        )
+        val completeUc = CompleteTaskOccurrenceUseCase(repo1, timeProvider)
+        val undoUc = UndoTaskCompletionUseCase(repo1, timeProvider)
+        currentTime = 2000L
+        assertTrue(completeUc("occ_ch") is DomainResult.Success)
+        currentTime = 3000L
+        assertTrue(undoUc("occ_ch") is DomainResult.Success)
+        // Repeated undo must fail cleanly
+        assertTrue(undoUc("occ_ch") is DomainResult.ValidationError)
+        db1.close()
+
+        val db2 = androidx.room.Room.databaseBuilder(context, TaskOsDatabase::class.java, dbName)
+            .addMigrations(*com.example.data.local.db.TaskOsDatabaseMigrations.ALL_MIGRATIONS)
+            .addCallback(TaskOsDatabase.immutabilityCallback())
+            .allowMainThreadQueries()
+            .build()
+        val repo2 = LocalTaskRepository(db2, db2.taskDao(), db2.ledgerDao(), dispatchers, timeProvider)
+        val events = repo2.getCompletionEventsForOccurrence("occ_ch")
+        assertEquals(
+            listOf(
+                com.example.domain.models.CompletionEventType.COMPLETED,
+                com.example.domain.models.CompletionEventType.UNDONE,
+            ),
+            events.map { it.eventType },
+        )
+        assertNull(repo2.getCompletionForOccurrence("occ_ch"))
+        db2.close()
+        java.io.File(dbFile.path).delete()
     }
 }
 

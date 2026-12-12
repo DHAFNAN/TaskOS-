@@ -40,6 +40,8 @@ import com.example.core.theme.TaskOsSectionHeader
 import com.example.core.theme.TaskOsSpacing
 import com.example.core.theme.TaskOsSurfaceCard
 import com.example.core.theme.ThemeMode
+import com.example.core.theme.carryOverDestinationPolicyLabel
+import com.example.domain.models.CarryOverDestinationPolicy
 
 @Composable
 fun SettingsScreen(
@@ -160,7 +162,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Carry unfinished occurrences forward to the current day",
+                                text = "Carry unfinished occurrences forward automatically",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -171,6 +173,65 @@ fun SettingsScreen(
                         onCheckedChange = settingsViewModel::setGlobalCarryOverEnabled,
                         modifier = Modifier.testTag("settings_carry_over_switch"),
                     )
+                }
+
+                Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+
+                Text(
+                    text = "Default Destination Policy",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xxs),
+                ) {
+                    CarryOverDestinationPolicy.entries.forEach { policy ->
+                        val description = when (policy) {
+                            CarryOverDestinationPolicy.NEXT_DAY ->
+                                "Moves unfinished tasks to the next calendar day"
+                            CarryOverDestinationPolicy.NEXT_AVAILABLE_DAY ->
+                                "Moves recurring tasks to their next scheduled recurrence date"
+                        }
+                        Surface(
+                            onClick = { settingsViewModel.setGlobalCarryOverDestinationPolicy(policy) },
+                            shape = MaterialTheme.shapes.small,
+                            color = if (settingsState.globalCarryOverDestinationPolicy == policy) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_carry_over_dest_${policy.name.lowercase()}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = TaskOsSpacing.sm, vertical = TaskOsSpacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = settingsState.globalCarryOverDestinationPolicy == policy,
+                                    onClick = null,
+                                )
+                                Column(modifier = Modifier.padding(start = TaskOsSpacing.xs)) {
+                                    Text(
+                                        text = carryOverDestinationPolicyLabel(policy),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
@@ -270,7 +331,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Offline-first Kotlin + Jetpack Compose with Room SQLite storage (v3), immutable point ledger, Task & Category Management, Recurrence Engine, and Completion, Measurement & Carry-Over Engine.",
+                    text = "Offline-first Kotlin + Jetpack Compose with Room SQLite storage (v4), immutable point & completion-event ledgers, Task & Category Management, Recurrence Engine, and Completion, Measurement & Carry-Over Engine.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),

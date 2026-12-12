@@ -7,7 +7,10 @@ import com.example.domain.models.BackupDestinationType
 import com.example.domain.models.BackupPreferences
 import com.example.domain.models.BackupStatus
 import com.example.domain.models.BackupType
+import com.example.domain.models.CarryOverDestinationOverride
+import com.example.domain.models.CarryOverDestinationPolicy
 import com.example.domain.models.CarryOverOverride
+import com.example.domain.models.CompletionEventType
 import com.example.domain.models.CompletionPolicy
 import com.example.domain.models.CompletionSource
 import com.example.domain.models.CompletionStatus
@@ -56,6 +59,27 @@ class TaskOsConverters {
 
     @TypeConverter
     fun toCarryOverOverride(value: String): CarryOverOverride = CarryOverOverride.valueOf(value)
+
+    @TypeConverter
+    fun fromCarryOverDestinationPolicy(value: CarryOverDestinationPolicy): String = value.name
+
+    @TypeConverter
+    fun toCarryOverDestinationPolicy(value: String): CarryOverDestinationPolicy =
+        CarryOverDestinationPolicy.valueOf(value)
+
+    @TypeConverter
+    fun fromCarryOverDestinationOverride(value: CarryOverDestinationOverride): String = value.name
+
+    @TypeConverter
+    fun toCarryOverDestinationOverride(value: String): CarryOverDestinationOverride =
+        CarryOverDestinationOverride.valueOf(value)
+
+    @TypeConverter
+    fun fromCompletionEventType(value: CompletionEventType): String = value.name
+
+    @TypeConverter
+    fun toCompletionEventType(value: String): CompletionEventType =
+        CompletionEventType.valueOf(value)
 
     @TypeConverter
     fun fromOccurrenceStatus(value: OccurrenceStatus): String = value.name

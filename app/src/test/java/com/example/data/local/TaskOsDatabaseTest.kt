@@ -477,6 +477,52 @@ class TaskOsDatabaseTest {
     }
 
     @Test
+    fun `direct SQL UPDATE and DELETE on task_completion_events are rejected by triggers and parent delete is blocked`() = runTest {
+        val cat = sampleCategory("cat_evt", "Events")
+        categoryRepo.createCategory(cat)
+        val tpl = sampleTemplate("tpl_evt", cat.id, title = "Event Audit Task")
+        taskRepo.createTemplate(tpl)
+        val occ = sampleOccurrence("occ_evt_1", tpl, "2026-12-10")
+        taskRepo.createOccurrence(occ)
+
+        taskRepo.recordCompletionAndLedgerAtomic(
+            updatedOccurrence = occ.copy(status = OccurrenceStatus.COMPLETED, completedAt = fakeNow),
+            completion = TaskCompletion(
+                id = "comp_evt_1",
+                occurrenceId = occ.id,
+                completionStatus = CompletionStatus.COMPLETED_ON_TIME,
+                completedAt = fakeNow,
+                measurementValue = 1.0,
+                createdAt = fakeNow,
+            ),
+            pointTransaction = null,
+        )
+
+        val writableDb = db.openHelper.writableDatabase
+        try {
+            writableDb.execSQL("UPDATE task_completion_events SET eventType = 'UNDONE' WHERE occurrenceId = '${occ.id}'")
+            fail("Expected SQLiteException when updating immutable task_completion_events row")
+        } catch (expected: SQLiteException) {
+            assertTrue(expected.message?.contains("immutable") == true)
+        }
+
+        try {
+            writableDb.execSQL("DELETE FROM task_completion_events WHERE occurrenceId = '${occ.id}'")
+            fail("Expected SQLiteException when deleting immutable task_completion_events row")
+        } catch (expected: SQLiteException) {
+            assertTrue(expected.message?.contains("immutable") == true)
+        }
+
+        // Deleting parent occurrence while completion events exist must fail via ForeignKey.RESTRICT
+        try {
+            db.taskDao().deleteOccurrenceById(occ.id)
+            fail("Expected SQLiteConstraintException blocking occurrence deletion with completion events")
+        } catch (expected: SQLiteConstraintException) {
+            assertNotNull(expected.message)
+        }
+    }
+
+    @Test
     fun `persistent database attaches immutability triggers on open without breaking atomic transactions`() = runTest {
         val dbFile = File(context.filesDir, "test_ledger_triggers_persistent.db")
         if (dbFile.exists()) dbFile.delete()

@@ -23,6 +23,7 @@ import com.example.data.local.entity.RankProgressEntity
 import com.example.data.local.entity.SectionEntity
 import com.example.data.local.entity.StreakRecordEntity
 import com.example.data.local.entity.TaskCompletionEntity
+import com.example.data.local.entity.TaskCompletionEventEntity
 import com.example.data.local.entity.TaskOccurrenceEntity
 import com.example.data.local.entity.TaskProgressLogEntity
 import com.example.data.local.entity.TaskTemplateEntity
@@ -37,6 +38,7 @@ import com.example.data.local.entity.UserSettingsEntity
         TaskTemplateEntity::class,
         TaskOccurrenceEntity::class,
         TaskCompletionEntity::class,
+        TaskCompletionEventEntity::class,
         TaskProgressLogEntity::class,
         PointTransactionEntity::class,
         UserSettingsEntity::class,
@@ -75,6 +77,22 @@ abstract class TaskOsDatabase : RoomDatabase() {
             END
         """
 
+        private const val TRIGGER_PREVENT_COMPLETION_EVENT_UPDATE = """
+            CREATE TRIGGER IF NOT EXISTS prevent_task_completion_events_update
+            BEFORE UPDATE ON task_completion_events
+            BEGIN
+                SELECT RAISE(ABORT, 'task_completion_events is immutable: UPDATE is prohibited');
+            END
+        """
+
+        private const val TRIGGER_PREVENT_COMPLETION_EVENT_DELETE = """
+            CREATE TRIGGER IF NOT EXISTS prevent_task_completion_events_delete
+            BEFORE DELETE ON task_completion_events
+            BEGIN
+                SELECT RAISE(ABORT, 'task_completion_events is immutable: DELETE is prohibited');
+            END
+        """
+
         fun immutabilityCallback(): Callback = object : Callback() {
             override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 super.onCreate(db)
@@ -90,6 +108,8 @@ abstract class TaskOsDatabase : RoomDatabase() {
         fun ensureLedgerImmutabilityTriggers(db: androidx.sqlite.db.SupportSQLiteDatabase) {
             db.execSQL(TRIGGER_PREVENT_POINT_UPDATE)
             db.execSQL(TRIGGER_PREVENT_POINT_DELETE)
+            db.execSQL(TRIGGER_PREVENT_COMPLETION_EVENT_UPDATE)
+            db.execSQL(TRIGGER_PREVENT_COMPLETION_EVENT_DELETE)
         }
 
         fun buildPersistent(context: Context): TaskOsDatabase {

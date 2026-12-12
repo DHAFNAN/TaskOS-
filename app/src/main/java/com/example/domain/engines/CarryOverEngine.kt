@@ -1,8 +1,11 @@
 package com.example.domain.engines
 
 import com.example.core.common.ScheduleDateHelper
+import com.example.domain.models.CarryOverDestinationOverride
+import com.example.domain.models.CarryOverDestinationPolicy
 import com.example.domain.models.CarryOverOverride
 import com.example.domain.models.OccurrenceStatus
+import com.example.domain.models.RecurrenceType
 import com.example.domain.models.TaskOccurrence
 import com.example.domain.models.TaskTemplate
 import com.example.domain.models.UserSettings
@@ -23,7 +26,20 @@ interface CarryOverEngine {
     ): CarryOverPlan
 }
 
-class DefaultCarryOverEngine : CarryOverEngine {
+class DefaultCarryOverEngine(
+    private val recurrenceEngine: RecurrenceEngine = DefaultRecurrenceEngine(),
+    private val maxNextAvailableSearchDays: Long = RecurrenceEngine.DEFAULT_NEXT_ELIGIBLE_HORIZON_DAYS,
+) : CarryOverEngine {
+
+    fun resolveEffectiveDestinationPolicy(
+        template: TaskTemplate,
+        userSettings: UserSettings,
+    ): CarryOverDestinationPolicy = when (template.carryOverDestinationOverride) {
+        CarryOverDestinationOverride.INHERIT_GLOBAL -> userSettings.globalCarryOverDestinationPolicy
+        CarryOverDestinationOverride.NEXT_DAY -> CarryOverDestinationPolicy.NEXT_DAY
+        CarryOverDestinationOverride.NEXT_AVAILABLE_DAY -> CarryOverDestinationPolicy.NEXT_AVAILABLE_DAY
+    }
+
     override fun processCarryOver(
         template: TaskTemplate,
         existingOccurrences: List<TaskOccurrence>,
@@ -39,6 +55,8 @@ class DefaultCarryOverEngine : CarryOverEngine {
         if (!carryOverAllowed || !template.isActive || template.archivedAt != null) {
             return CarryOverPlan(emptyList(), emptyList())
         }
+
+        val destinationPolicy = resolveEffectiveDestinationPolicy(template, userSettings)
 
         val expirationHours = template.carryOverExpirationHours
             ?.takeIf { it > 0 }
@@ -81,7 +99,12 @@ class DefaultCarryOverEngine : CarryOverEngine {
 
             if (occ.id in existingOriginalIds) continue
 
-            val nextDate = todayInTaskZone
+            val nextDate: LocalDate = resolveDestinationDate(
+                template = template,
+                sourceDate = occDate,
+                policy = destinationPolicy,
+            ) ?: continue // Defer safely without inventing unscheduled dates or losing original state
+
             val nextDateIso = nextDate.toString()
 
             val carryOverId = RecurrenceEngine.deterministicOccurrenceId(
@@ -139,5 +162,24 @@ class DefaultCarryOverEngine : CarryOverEngine {
             updatedSourceOccurrences = updatedSources,
             newCarryOverOccurrences = newCarries,
         )
+    }
+
+    private fun resolveDestinationDate(
+        template: TaskTemplate,
+        sourceDate: LocalDate,
+        policy: CarryOverDestinationPolicy,
+    ): LocalDate? = when (policy) {
+        CarryOverDestinationPolicy.NEXT_DAY -> sourceDate.plusDays(1)
+        CarryOverDestinationPolicy.NEXT_AVAILABLE_DAY -> {
+            if (template.recurrenceType == RecurrenceType.NONE) {
+                sourceDate.plusDays(1)
+            } else {
+                recurrenceEngine.findNextEligibleDate(
+                    template = template,
+                    afterDate = sourceDate,
+                    maxHorizonDays = maxNextAvailableSearchDays,
+                )
+            }
+        }
     }
 }

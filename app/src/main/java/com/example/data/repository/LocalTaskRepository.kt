@@ -7,12 +7,16 @@ import com.example.data.local.dao.LedgerDao
 import com.example.data.local.dao.TaskDao
 import com.example.data.local.db.TaskOsDatabase
 import com.example.data.local.entity.MeasurementUnitEntity
+import com.example.data.local.entity.TaskCompletionEventEntity
 import com.example.data.local.mapper.toDomain
 import com.example.data.local.mapper.toEntity
+import com.example.domain.models.CompletionEventType
 import com.example.domain.models.MeasurementType
 import com.example.domain.models.MeasurementUnit
+import com.example.domain.models.OccurrenceStatus
 import com.example.domain.models.PointTransaction
 import com.example.domain.models.TaskCompletion
+import com.example.domain.models.TaskCompletionEvent
 import com.example.domain.models.TaskOccurrence
 import com.example.domain.models.TaskProgressLog
 import com.example.domain.models.TaskTemplate
@@ -223,8 +227,26 @@ class LocalTaskRepository(
         pointTransaction: PointTransaction?,
     ) = withContext(dispatchers.io) {
         database.withTransaction {
+            val existingCompletion = taskDao.getCompletionForOccurrence(completion.occurrenceId)
+            if (existingCompletion != null) {
+                return@withTransaction
+            }
             taskDao.updateOccurrence(updatedOccurrence.toEntity())
             taskDao.insertCompletion(completion.toEntity())
+            taskDao.insertCompletionEventIgnore(
+                TaskCompletionEventEntity(
+                    id = "evt_comp_${completion.id}",
+                    occurrenceId = completion.occurrenceId,
+                    completionId = completion.id,
+                    eventType = CompletionEventType.COMPLETED,
+                    completionStatus = completion.completionStatus,
+                    measurementValue = completion.measurementValue,
+                    completionSource = completion.completionSource,
+                    recordedAt = completion.completedAt,
+                    idempotencyKey = "completed:${completion.id}",
+                    createdAt = completion.createdAt,
+                ),
+            )
             if (pointTransaction != null) {
                 ledgerDao.insertTransaction(pointTransaction.toEntity())
             }
@@ -237,10 +259,25 @@ class LocalTaskRepository(
         completion: TaskCompletion?,
     ) = withContext(dispatchers.io) {
         database.withTransaction {
+            val existingCompletion = taskDao.getCompletionForOccurrence(occurrence.id)
             taskDao.updateOccurrence(occurrence.toEntity())
             taskDao.insertProgressLog(progressLog.toEntity())
-            if (completion != null) {
+            if (completion != null && existingCompletion == null) {
                 taskDao.insertCompletion(completion.toEntity())
+                taskDao.insertCompletionEventIgnore(
+                    TaskCompletionEventEntity(
+                        id = "evt_comp_${completion.id}",
+                        occurrenceId = completion.occurrenceId,
+                        completionId = completion.id,
+                        eventType = CompletionEventType.COMPLETED,
+                        completionStatus = completion.completionStatus,
+                        measurementValue = completion.measurementValue,
+                        completionSource = completion.completionSource,
+                        recordedAt = completion.completedAt,
+                        idempotencyKey = "completed:${completion.id}",
+                        createdAt = completion.createdAt,
+                    ),
+                )
             }
         }
     }
@@ -250,8 +287,30 @@ class LocalTaskRepository(
         occurrenceId: String,
     ) = withContext(dispatchers.io) {
         database.withTransaction {
-            taskDao.updateOccurrence(occurrence.toEntity())
+            val latestOccurrence = taskDao.getOccurrenceById(occurrenceId)
+            val activeCompletion = taskDao.getCompletionForOccurrence(occurrenceId)
+            if (latestOccurrence == null ||
+                latestOccurrence.status != OccurrenceStatus.COMPLETED ||
+                activeCompletion == null
+            ) {
+                return@withTransaction
+            }
+            taskDao.insertCompletionEventIgnore(
+                TaskCompletionEventEntity(
+                    id = "evt_undo_${activeCompletion.id}",
+                    occurrenceId = occurrenceId,
+                    completionId = activeCompletion.id,
+                    eventType = CompletionEventType.UNDONE,
+                    completionStatus = activeCompletion.completionStatus,
+                    measurementValue = activeCompletion.measurementValue,
+                    completionSource = activeCompletion.completionSource,
+                    recordedAt = occurrence.updatedAt,
+                    idempotencyKey = "undone:${activeCompletion.id}",
+                    createdAt = occurrence.updatedAt,
+                ),
+            )
             taskDao.deleteCompletionForOccurrence(occurrenceId)
+            taskDao.updateOccurrence(occurrence.toEntity())
             Unit
         }
     }
@@ -277,4 +336,15 @@ class LocalTaskRepository(
         withContext(dispatchers.io) {
             taskDao.getProgressLogsForOccurrence(occurrenceId).map { it.toDomain() }
         }
+
+    override suspend fun getCompletionEventsForOccurrence(occurrenceId: String): List<TaskCompletionEvent> =
+        withContext(dispatchers.io) {
+            taskDao.getCompletionEventsForOccurrence(occurrenceId).map { it.toDomain() }
+        }
+
+    override fun observeCompletionEventsForOccurrence(occurrenceId: String): Flow<List<TaskCompletionEvent>> =
+        taskDao.observeCompletionEventsForOccurrence(occurrenceId).map { list -> list.map { it.toDomain() } }
+
+    override fun observeCompletionEventsForTemplate(templateId: String): Flow<List<TaskCompletionEvent>> =
+        taskDao.observeCompletionEventsForTemplate(templateId).map { list -> list.map { it.toDomain() } }
 }

@@ -27,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.text.input.KeyboardType
+import com.example.domain.models.CompletionEventType
+import com.example.domain.models.CompletionStatus
 import com.example.domain.models.MeasurementType
 import com.example.domain.models.OccurrenceStatus
 import androidx.compose.runtime.Composable
@@ -58,7 +61,9 @@ import com.example.core.theme.TaskOsSectionHeader
 import com.example.core.theme.TaskOsSpacing
 import com.example.core.theme.TaskOsSurfaceCard
 import com.example.core.theme.TaskPriorityBadge
+import com.example.core.theme.carryOverDestinationOverrideLabel
 import com.example.core.theme.carryOverLabel
+import com.example.core.theme.completionEventLabel
 import com.example.core.theme.completionPolicyLabel
 import com.example.core.theme.measurementSummary
 import com.example.core.theme.priorityLabel
@@ -114,6 +119,14 @@ fun TaskDetailScreen(
             val task = uiState.template!!
             val category = uiState.category
             val section = uiState.section
+            val occurrencesById = remember(uiState.occurrences) {
+                uiState.occurrences.associateBy { it.id }
+            }
+            val carriedChildByOriginalId = remember(uiState.occurrences) {
+                uiState.occurrences
+                    .filter { it.isCarryOver && it.originalOccurrenceId != null }
+                    .associateBy { it.originalOccurrenceId!! }
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -316,6 +329,13 @@ fun TaskDetailScreen(
                             task.carryOverExpirationHours?.let { append(" (${it}h expiry)") }
                         }
                         DetailRow(label = "Carry-Over", value = carryOverText)
+                        DetailRow(
+                            label = "Carry-Over Destination",
+                            value = carryOverDestinationOverrideLabel(
+                                override = task.carryOverDestinationOverride,
+                                globalPolicy = uiState.globalCarryOverDestinationPolicy,
+                            ),
+                        )
 
                         task.customScoringConfiguration?.let { scoring ->
                             DetailRow(
@@ -413,6 +433,22 @@ fun TaskDetailScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
+                                        if (occurrence.isCarryOver) {
+                                            val sourceDate = occurrence.originalOccurrenceId?.let { origId ->
+                                                occurrencesById[origId]?.scheduledDate
+                                            }
+                                            val carrySourceLabel = if (sourceDate != null) {
+                                                "Carried over from $sourceDate"
+                                            } else {
+                                                "Carried over from an earlier scheduled day"
+                                            }
+                                            Text(
+                                                text = carrySourceLabel,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.testTag("carry_over_source_${occurrence.id}"),
+                                            )
+                                        }
                                     }
                                     OccurrenceStatusBadge(status = occurrence.status)
                                 }
@@ -508,12 +544,83 @@ fun TaskDetailScreen(
                                             Text("Undo Completion")
                                         }
                                     } else if (occurrence.status == OccurrenceStatus.CARRIED_OVER) {
+                                        val destinationDate = carriedChildByOriginalId[occurrence.id]?.scheduledDate
+                                        val carryDestLabel = if (destinationDate != null) {
+                                            "Carried forward to $destinationDate"
+                                        } else {
+                                            "Carried forward to next scheduled date"
+                                        }
                                         Text(
-                                            text = "Carried forward to next scheduled date",
+                                            text = carryDestLabel,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(vertical = 4.dp),
+                                            modifier = Modifier
+                                                .padding(vertical = 4.dp)
+                                                .testTag("carry_over_destination_${occurrence.id}"),
                                         )
+                                    }
+                                }
+
+                                val occurrenceEvents = uiState.completionEventsByOccurrenceId[occurrence.id].orEmpty()
+                                if (occurrenceEvents.isNotEmpty()) {
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("occurrence_completion_history_${occurrence.id}"),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = "Completion History (${occurrenceEvents.size})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        occurrenceEvents.forEachIndexed { index, event ->
+                                            val outcomeText = buildString {
+                                                append(completionEventLabel(event.eventType))
+                                                if (event.completionStatus == CompletionStatus.PARTIAL) {
+                                                    append(" · Partial")
+                                                }
+                                                event.measurementValue?.let { measured ->
+                                                    val formattedValue = if (measured % 1.0 == 0.0) {
+                                                        measured.toLong().toString()
+                                                    } else {
+                                                        measured.toString()
+                                                    }
+                                                    val unitLabel = occurrence.measurementUnitSnapshot.orEmpty()
+                                                    append(" ($formattedValue")
+                                                    if (unitLabel.isNotBlank()) {
+                                                        append(" $unitLabel")
+                                                    }
+                                                    append(")")
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("completion_event_${occurrence.id}_$index"),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = outcomeText,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (event.eventType == CompletionEventType.COMPLETED) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                )
+                                                Text(
+                                                    text = ScheduleDateHelper.formatTimestampDate(
+                                                        epochMillis = event.recordedAt,
+                                                        timezoneId = occurrence.timezoneId,
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

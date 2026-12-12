@@ -213,9 +213,12 @@ class UndoTaskCompletionUseCase(
         val occurrence = taskRepository.getOccurrenceById(occurrenceId)
             ?: return DomainResult.ValidationError(mapOf("occurrence" to "Occurrence not found."))
 
-        if (occurrence.status != OccurrenceStatus.COMPLETED && occurrence.status != OccurrenceStatus.PARTIAL) {
-            return DomainResult.ValidationError(mapOf("occurrence" to "Occurrence is not completed or partial."))
+        if (occurrence.status != OccurrenceStatus.COMPLETED) {
+            return DomainResult.ValidationError(mapOf("occurrence" to "Only completed occurrences can be undone."))
         }
+
+        val activeCompletion = taskRepository.getCompletionForOccurrence(occurrenceId)
+            ?: return DomainResult.ValidationError(mapOf("occurrence" to "No active completion record found to undo."))
 
         val now = timeProvider.currentTimeMillis()
         val hasProgress = (occurrence.measurementValue ?: 0.0) > 0.0

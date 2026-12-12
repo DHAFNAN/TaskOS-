@@ -4,6 +4,7 @@ import com.example.core.common.ScheduleDateHelper
 import com.example.core.common.TimeProvider
 import com.example.domain.engines.DefaultRecurrenceEngine
 import com.example.domain.engines.RecurrenceEngine
+import com.example.domain.models.CarryOverDestinationOverride
 import com.example.domain.models.CarryOverOverride
 import com.example.domain.models.Category
 import com.example.domain.models.CompletionPolicy
@@ -50,6 +51,7 @@ data class TaskDraft(
     val yearlyLeapDayPolicy: YearlyLeapDayPolicy = YearlyLeapDayPolicy.FEBRUARY_28,
     val recurrenceMaxOccurrencesInput: String = "",
     val carryOverOverride: CarryOverOverride = CarryOverOverride.INHERIT_GLOBAL,
+    val carryOverDestinationOverride: CarryOverDestinationOverride = CarryOverDestinationOverride.INHERIT_GLOBAL,
     val carryOverExpirationHoursInput: String = "",
     val customScoringEnabled: Boolean = false,
     val onTimePointsInput: String = "100",
@@ -343,6 +345,7 @@ class SaveTaskUseCase(
                 recurrenceType = draft.recurrenceType,
                 recurrenceConfiguration = recurrenceConfig,
                 carryOverOverride = draft.carryOverOverride,
+                carryOverDestinationOverride = draft.carryOverDestinationOverride,
                 carryOverExpirationHours = carryOverHours,
                 customScoringConfiguration = customScoring,
                 customReminderPreferences = customReminders,
@@ -392,6 +395,7 @@ class SaveTaskUseCase(
                 recurrenceType = draft.recurrenceType,
                 recurrenceConfiguration = recurrenceConfig,
                 carryOverOverride = draft.carryOverOverride,
+                carryOverDestinationOverride = draft.carryOverDestinationOverride,
                 carryOverExpirationHours = carryOverHours,
                 customScoringConfiguration = customScoring,
                 customReminderPreferences = customReminders,

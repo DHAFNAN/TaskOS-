@@ -27,7 +27,7 @@ TaskOS follows **MVVM with Clean Architecture** across three logical layers insi
 
 ## 3. Milestone 1 & 2 Persistence, Domain Use Cases & UI
 
-- **Local Database**: `TaskOsDatabase` (`Room 2.7.0` + SQLite, schema v2 exported via KSP) provides 13 normalized tables with `ForeignKey.RESTRICT` on historical records, unique idempotency/slot indexes, SQLite immutability triggers on `point_transactions`, and non-destructive migrations (`MIGRATION_1_2`).
+- **Local Database**: `TaskOsDatabase` (`Room 2.7.0` + SQLite, schema v4 exported via KSP) provides 15 normalized tables with `ForeignKey.RESTRICT` on historical records, unique idempotency/slot indexes, SQLite immutability triggers on `point_transactions` and `task_completion_events`, and non-destructive migrations (`MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`).
 - **Repositories**: Pure domain interfaces in `domain/repository/Repositories.kt` are implemented by local Room repositories in `data/repository/Local*Repository.kt`.
 - **Milestone 2 Use Cases (`domain/usecases/`)**:
   - `CategoryUseCases.kt`: `SaveCategoryUseCase`, `ArchiveCategoryUseCase`, `RestoreCategoryUseCase`, `SaveSectionUseCase`, `ReorderSectionsUseCase`, `ArchiveSectionUseCase` with normalized duplicate prevention and empty-name validation.
@@ -47,7 +47,14 @@ TaskOS follows **MVVM with Clean Architecture** across three logical layers insi
   - `TaskEditorScreen` and `TaskEditorViewModel` integrate full recurrence controls and live upcoming-date previews via `PreviewRecurrenceDatesUseCase`.
   - See `docs/RECURRENCE_ENGINE.md` for detailed rules.
 
-## 5. Android Platform Constraints & Free Alternatives
+## 5. Milestone 4 Completion, Measurement & Carry-Over Engine
+
+- **Execution & Progress (`domain/usecases/ExecutionUseCases.kt`)**: Supports `StartTaskOccurrenceUseCase`, `RecordTaskProgressUseCase` (appending granular `task_progress_logs` rows), `CompleteTaskOccurrenceUseCase` (enforcing `STRICT` vs `PROPORTIONAL`), and `UndoTaskCompletionUseCase` (strictly requiring `OccurrenceStatus.COMPLETED` and an active `task_completions` projection row).
+- **Completion History Preservation (`task_completion_events`)**: `task_completions` serves as the active 1:1 completion projection (`UNIQUE(occurrenceId)`), while `task_completion_events` acts as an append-only, SQLite-trigger-protected audit ledger recording both `COMPLETED` and `UNDONE` events across repeated complete/undo/re-complete cycles.
+- **Carry-Over Destination Policies (`domain/engines/CarryOverEngine.kt`)**: `DefaultCarryOverEngine` resolves per-task `CarryOverOverride` eligibility orthogonally from destination routing (`UserSettings.globalCarryOverDestinationPolicy` and `TaskTemplate.carryOverDestinationOverride`), routing unfinished occurrences either to `NEXT_DAY` (`sourceDate.plusDays(1)`) or `NEXT_AVAILABLE_DAY` (`RecurrenceEngine.findNextEligibleDate` with one-time `NONE` fallback to `sourceDate.plusDays(1)` and safe deferral if no future eligible date exists).
+- See `docs/TASK_EXECUTION.md` for complete Milestone 4 details.
+
+## 6. Android Platform Constraints & Free Alternatives
 
 - **Automatic Google Drive Backups (Planned for Milestone 7)**:
   - Android's Storage Access Framework (SAF) `ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT` grants user-selected file access cleanly for manual Drive or local exports, but Android does not guarantee indefinite silent background uploads to arbitrary Drive folders via SAF alone.

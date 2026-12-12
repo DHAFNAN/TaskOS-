@@ -10,6 +10,7 @@ import com.example.data.local.entity.RankProgressEntity
 import com.example.data.local.entity.SectionEntity
 import com.example.data.local.entity.StreakRecordEntity
 import com.example.data.local.entity.TaskCompletionEntity
+import com.example.data.local.entity.TaskCompletionEventEntity
 import com.example.data.local.entity.TaskOccurrenceEntity
 import com.example.data.local.entity.TaskProgressLogEntity
 import com.example.data.local.entity.TaskTemplateEntity
@@ -24,6 +25,7 @@ import com.example.domain.models.RankProgress
 import com.example.domain.models.Section
 import com.example.domain.models.StreakRecord
 import com.example.domain.models.TaskCompletion
+import com.example.domain.models.TaskCompletionEvent
 import com.example.domain.models.TaskOccurrence
 import com.example.domain.models.TaskProgressLog
 import com.example.domain.models.TaskTemplate
@@ -119,6 +121,7 @@ fun TaskTemplateEntity.toDomain(): TaskTemplate = TaskTemplate(
     recurrenceType = recurrenceType,
     recurrenceConfiguration = recurrenceConfiguration,
     carryOverOverride = carryOverOverride,
+    carryOverDestinationOverride = carryOverDestinationOverride,
     carryOverExpirationHours = carryOverExpirationHours,
     customScoringConfiguration = customScoringConfiguration,
     customReminderPreferences = customReminderPreferences,
@@ -146,6 +149,7 @@ fun TaskTemplate.toEntity(): TaskTemplateEntity = TaskTemplateEntity(
     recurrenceType = recurrenceType,
     recurrenceConfiguration = recurrenceConfiguration,
     carryOverOverride = carryOverOverride,
+    carryOverDestinationOverride = carryOverDestinationOverride,
     carryOverExpirationHours = carryOverExpirationHours,
     customScoringConfiguration = customScoringConfiguration,
     customReminderPreferences = customReminderPreferences,
@@ -242,6 +246,32 @@ fun TaskProgressLog.toEntity(): TaskProgressLogEntity = TaskProgressLogEntity(
     createdAt = createdAt,
 )
 
+fun TaskCompletionEventEntity.toDomain(): TaskCompletionEvent = TaskCompletionEvent(
+    id = id,
+    occurrenceId = occurrenceId,
+    completionId = completionId,
+    eventType = eventType,
+    completionStatus = completionStatus,
+    measurementValue = measurementValue,
+    completionSource = completionSource,
+    recordedAt = recordedAt,
+    idempotencyKey = idempotencyKey,
+    createdAt = createdAt,
+)
+
+fun TaskCompletionEvent.toEntity(): TaskCompletionEventEntity = TaskCompletionEventEntity(
+    id = id,
+    occurrenceId = occurrenceId,
+    completionId = completionId,
+    eventType = eventType,
+    completionStatus = completionStatus,
+    measurementValue = measurementValue,
+    completionSource = completionSource,
+    recordedAt = recordedAt,
+    idempotencyKey = idempotencyKey,
+    createdAt = createdAt,
+)
+
 fun PointTransactionEntity.toDomain(): PointTransaction = PointTransaction(
     id = id,
     localProfileId = localProfileId,
@@ -270,6 +300,7 @@ fun UserSettingsEntity.toDomain(): UserSettings = UserSettings(
     defaultTimezone = defaultTimezone,
     globalCarryOverEnabled = globalCarryOverEnabled,
     globalCarryOverExpirationHours = globalCarryOverExpirationHours,
+    globalCarryOverDestinationPolicy = globalCarryOverDestinationPolicy,
     defaultScoringConfiguration = defaultScoringConfiguration,
     reminderPreferences = reminderPreferences,
     backupPreferences = backupPreferences,
@@ -284,6 +315,7 @@ fun UserSettings.toEntity(): UserSettingsEntity = UserSettingsEntity(
     defaultTimezone = defaultTimezone,
     globalCarryOverEnabled = globalCarryOverEnabled,
     globalCarryOverExpirationHours = globalCarryOverExpirationHours,
+    globalCarryOverDestinationPolicy = globalCarryOverDestinationPolicy,
     defaultScoringConfiguration = defaultScoringConfiguration,
     reminderPreferences = reminderPreferences,
     backupPreferences = backupPreferences,

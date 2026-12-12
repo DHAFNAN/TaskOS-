@@ -58,10 +58,12 @@ import com.example.core.theme.EmptyStateCard
 import com.example.core.theme.TaskOsSectionHeader
 import com.example.core.theme.TaskOsSpacing
 import com.example.core.theme.TaskOsSurfaceCard
+import com.example.core.theme.carryOverDestinationOverrideLabel
 import com.example.core.theme.carryOverLabel
 import com.example.core.theme.completionPolicyLabel
 import com.example.core.theme.priorityLabel
 import com.example.core.theme.recurrenceLabel
+import com.example.domain.models.CarryOverDestinationOverride
 import com.example.domain.models.CarryOverOverride
 import com.example.domain.models.CompletionPolicy
 import com.example.domain.models.MeasurementType
@@ -975,7 +977,9 @@ fun TaskEditorScreen(
                             selected = draft.carryOverOverride == override,
                             onClick = { viewModel.updateDraft { it.copy(carryOverOverride = override) } },
                             label = { Text(carryOverLabel(override)) },
-                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("task_carry_over_override_${override.name.lowercase()}"),
                         )
                     }
                 }
@@ -996,6 +1000,43 @@ fun TaskEditorScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+
+                Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+                Text(
+                    text = "Carry-Over Destination",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Choose whether unfinished tasks move to the next day or next scheduled recurrence date",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(TaskOsSpacing.xxs))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                ) {
+                    CarryOverDestinationOverride.entries.forEach { destOverride ->
+                        FilterChip(
+                            selected = draft.carryOverDestinationOverride == destOverride,
+                            onClick = {
+                                viewModel.updateDraft { it.copy(carryOverDestinationOverride = destOverride) }
+                            },
+                            label = {
+                                Text(
+                                    carryOverDestinationOverrideLabel(
+                                        override = destOverride,
+                                        globalPolicy = uiState.globalCarryOverDestinationPolicy,
+                                    ),
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("task_carry_over_destination_${destOverride.name.lowercase()}"),
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(TaskOsSpacing.sm))

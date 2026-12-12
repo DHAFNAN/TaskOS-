@@ -203,7 +203,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
 
     override val carryOverEngine: CarryOverEngine by lazy {
-        DefaultCarryOverEngine()
+        DefaultCarryOverEngine(recurrenceEngine)
     }
 
     override val startTaskOccurrenceUseCase: StartTaskOccurrenceUseCase by lazy {

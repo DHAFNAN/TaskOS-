@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.example.data.local.entity.MeasurementUnitEntity
 import com.example.data.local.entity.TaskCompletionEntity
+import com.example.data.local.entity.TaskCompletionEventEntity
 import com.example.data.local.entity.TaskOccurrenceEntity
 import com.example.data.local.entity.TaskProgressLogEntity
 import com.example.data.local.entity.TaskTemplateEntity
@@ -130,4 +131,25 @@ interface TaskDao {
 
     @Query("DELETE FROM task_completions WHERE occurrenceId = :occurrenceId")
     suspend fun deleteCompletionForOccurrence(occurrenceId: String): Int
+
+    // --- Immutable Task Completion Events (Append-Only) ---
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCompletionEventIgnore(event: TaskCompletionEventEntity): Long
+
+    @Query("SELECT * FROM task_completion_events WHERE occurrenceId = :occurrenceId ORDER BY recordedAt ASC, createdAt ASC, rowid ASC")
+    suspend fun getCompletionEventsForOccurrence(occurrenceId: String): List<TaskCompletionEventEntity>
+
+    @Query("SELECT * FROM task_completion_events WHERE occurrenceId = :occurrenceId ORDER BY recordedAt ASC, createdAt ASC, rowid ASC")
+    fun observeCompletionEventsForOccurrence(occurrenceId: String): Flow<List<TaskCompletionEventEntity>>
+
+    @Query(
+        """
+        SELECT e.* FROM task_completion_events e
+        INNER JOIN task_occurrences o ON e.occurrenceId = o.id
+        WHERE o.taskTemplateId = :templateId
+        ORDER BY e.recordedAt ASC, e.createdAt ASC, e.rowid ASC
+        """,
+    )
+    fun observeCompletionEventsForTemplate(templateId: String): Flow<List<TaskCompletionEventEntity>>
 }

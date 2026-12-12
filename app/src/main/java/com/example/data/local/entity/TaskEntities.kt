@@ -4,7 +4,9 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.example.domain.models.CarryOverDestinationOverride
 import com.example.domain.models.CarryOverOverride
+import com.example.domain.models.CompletionEventType
 import com.example.domain.models.CompletionPolicy
 import com.example.domain.models.CompletionSource
 import com.example.domain.models.CompletionStatus
@@ -78,6 +80,7 @@ data class TaskTemplateEntity(
     val recurrenceType: RecurrenceType,
     val recurrenceConfiguration: RecurrenceConfiguration,
     val carryOverOverride: CarryOverOverride,
+    val carryOverDestinationOverride: CarryOverDestinationOverride = CarryOverDestinationOverride.INHERIT_GLOBAL,
     val carryOverExpirationHours: Int? = null,
     val customScoringConfiguration: ScoringConfiguration? = null,
     val customReminderPreferences: com.example.domain.models.ReminderPreferences? = null,
@@ -189,5 +192,34 @@ data class TaskProgressLogEntity(
     val occurrenceId: String,
     val measurementValue: Double,
     val loggedAt: Long,
+    val createdAt: Long,
+)
+
+@Entity(
+    tableName = "task_completion_events",
+    foreignKeys = [
+        ForeignKey(
+            entity = TaskOccurrenceEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["occurrenceId"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+    ],
+    indices = [
+        Index(value = ["idempotencyKey"], unique = true),
+        Index(value = ["occurrenceId"]),
+        Index(value = ["recordedAt"]),
+    ],
+)
+data class TaskCompletionEventEntity(
+    @PrimaryKey val id: String,
+    val occurrenceId: String,
+    val completionId: String? = null,
+    val eventType: CompletionEventType,
+    val completionStatus: CompletionStatus,
+    val measurementValue: Double? = null,
+    val completionSource: CompletionSource,
+    val recordedAt: Long,
+    val idempotencyKey: String,
     val createdAt: Long,
 )

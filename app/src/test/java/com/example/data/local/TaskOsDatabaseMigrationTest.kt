@@ -48,6 +48,7 @@ class TaskOsDatabaseMigrationTest {
             "task_templates",
             "task_occurrences",
             "task_completions",
+            "task_completion_events",
             "task_progress_logs",
             "point_transactions",
             "user_settings",
@@ -59,7 +60,7 @@ class TaskOsDatabaseMigrationTest {
         expectedTables.forEach { expected ->
             assertTrue("Expected table $expected to exist", tables.contains(expected))
         }
-        assertEquals(2, TaskOsDatabaseMigrations.ALL_MIGRATIONS.size)
+        assertEquals(3, TaskOsDatabaseMigrations.ALL_MIGRATIONS.size)
         db.close()
     }
 
@@ -244,7 +245,7 @@ class TaskOsDatabaseMigrationTest {
             .build()
 
         val writableDb = migratedDb.openHelper.writableDatabase
-        assertEquals(3, writableDb.version)
+        assertEquals(DatabaseContract.CURRENT_SCHEMA_VERSION, writableDb.version)
 
         val tables = mutableSetOf<String>()
         writableDb.query("SELECT name FROM sqlite_master WHERE type='table' AND name='task_progress_logs'").use { cursor ->
@@ -298,6 +299,179 @@ class TaskOsDatabaseMigrationTest {
             deleteRejected = true
         }
         assertTrue("Expected SQLite trigger to reject DELETE after MIGRATION_2_3", deleteRejected)
+
+        migratedDb.close()
+        File(dbFile.path).delete()
+    }
+
+    @Test
+    fun `real Room MIGRATION_3_4 upgrades v3 database preserves data adds destination columns and backfills completion events`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_v3_to_v4_verification.db"
+        val dbFile = context.getDatabasePath(dbName)
+        if (dbFile.exists()) dbFile.delete()
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(3) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        createV1Schema(db)
+                        db.execSQL("ALTER TABLE task_templates ADD COLUMN customReminderPreferences TEXT DEFAULT NULL")
+                        createV3ProgressLogsTable(db)
+
+                        db.execSQL(
+                            """
+                            INSERT INTO user_settings (
+                                id, themePreference, defaultTimezone, globalCarryOverEnabled,
+                                globalCarryOverExpirationHours, defaultScoringConfiguration,
+                                reminderPreferences, backupPreferences, automaticBackupPreferences,
+                                createdAt, updatedAt
+                            ) VALUES (
+                                'default', 'DARK', 'UTC', 1, 36,
+                                '{"onTimePoints":100,"lateCompletionPoints":60,"sameDayPoints":40,"missedPenaltyPoints":0}',
+                                '{"remindersEnabled":true,"defaultStartReminderMinutesBefore":15,"defaultDeadlineReminderMinutesBefore":30}',
+                                '{"passwordEncryptionEnabled":false}',
+                                '{"autoLocalBackupEnabled":true,"localFrequencyDays":1,"autoDriveBackupEnabled":false,"driveFrequencyDays":1,"retentionCount":7,"notifyOnFailure":true}',
+                                1000, 1000
+                            )
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO categories (id, name, description, color, icon, createdAt, updatedAt, archivedAt)
+                            VALUES ('cat_v3', 'Wellness', 'Daily wellness', 4281027808, 'heart', 1000, 1000, NULL)
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO task_templates (
+                                id, categoryId, sectionId, title, description, priority,
+                                measurementType, measurementTarget, measurementUnit, measurementUnitId,
+                                completionPolicy, scheduledStartTime, scheduledEndTime, timezoneId,
+                                recurrenceType, recurrenceConfiguration, carryOverOverride,
+                                carryOverExpirationHours, customScoringConfiguration, isActive,
+                                createdAt, updatedAt, archivedAt, customReminderPreferences
+                            ) VALUES (
+                                'tpl_v3', 'cat_v3', NULL, 'Run 5k', 'Morning run', 'HIGH',
+                                'QUANTITY', 5.0, 'km', NULL,
+                                'STRICT', '07:00', '08:00', 'UTC',
+                                'WEEKLY', '{"interval":1,"daysOfWeek":[1,3,5]}', 'INHERIT_GLOBAL',
+                                NULL, NULL, 1,
+                                1000, 1000, NULL, NULL
+                            )
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO task_occurrences (
+                                id, taskTemplateId, categoryId, templateTitleSnapshot,
+                                measurementTypeSnapshot, measurementTargetSnapshot, measurementUnitSnapshot,
+                                completionPolicySnapshot, scheduledDate, scheduledStartAt, scheduledEndAt,
+                                timezoneId, status, actualStartedAt, completedAt, isCarryOver,
+                                originalOccurrenceId, carryOverExpiresAt, measurementValue,
+                                occurrenceSlotKey, createdAt, updatedAt
+                            ) VALUES (
+                                'occ_v3', 'tpl_v3', 'cat_v3', 'Run 5k',
+                                'QUANTITY', 5.0, 'km',
+                                'STRICT', '2026-03-09', 1000, 2000,
+                                'UTC', 'COMPLETED', 1100, 1500, 0,
+                                NULL, NULL, 5.0,
+                                'PRIMARY', 1000, 1500
+                            )
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO task_progress_logs (id, occurrenceId, measurementValue, loggedAt, createdAt)
+                            VALUES ('log_v3', 'occ_v3', 5.0, 1500, 1500)
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO task_completions (
+                                id, occurrenceId, completionStatus, actualStartedAt,
+                                completedAt, measurementValue, completionSource, createdAt
+                            ) VALUES (
+                                'comp_v3', 'occ_v3', 'COMPLETED_ON_TIME', 1100,
+                                1500, 5.0, 'USER_MANUAL', 1500
+                            )
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO point_transactions (
+                                id, localProfileId, occurrenceId, transactionType,
+                                points, reason, idempotencyKey, createdAt
+                            ) VALUES (
+                                'pt_v3', 'local', 'occ_v3', 'TASK_COMPLETION',
+                                100, 'v3 ledger row', 'idem_v3_1', 1500
+                            )
+                            """.trimIndent(),
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        helper.writableDatabase.version = 3
+        helper.close()
+
+        val migratedDb = Room.databaseBuilder(context, TaskOsDatabase::class.java, dbName)
+            .addMigrations(*TaskOsDatabaseMigrations.ALL_MIGRATIONS)
+            .addCallback(TaskOsDatabase.immutabilityCallback())
+            .allowMainThreadQueries()
+            .build()
+
+        val writableDb = migratedDb.openHelper.writableDatabase
+        assertEquals(4, writableDb.version)
+
+        // Verify v3 settings + template migrated cleanly with deterministic v4 defaults
+        val settings = migratedDb.userSettingsDao().getSettings()
+        assertNotNull(settings)
+        assertEquals(
+            com.example.domain.models.CarryOverDestinationPolicy.NEXT_DAY,
+            settings?.globalCarryOverDestinationPolicy,
+        )
+        assertEquals(36, settings?.globalCarryOverExpirationHours)
+
+        val template = migratedDb.taskDao().getTemplateById("tpl_v3")
+        assertNotNull(template)
+        assertEquals(
+            com.example.domain.models.CarryOverDestinationOverride.INHERIT_GLOBAL,
+            template?.carryOverDestinationOverride,
+        )
+
+        // Verify existing completion backfilled into task_completion_events
+        val events = migratedDb.taskDao().getCompletionEventsForOccurrence("occ_v3")
+        assertEquals(1, events.size)
+        val backfilled = events.single()
+        assertEquals(com.example.domain.models.CompletionEventType.COMPLETED, backfilled.eventType)
+        assertEquals("comp_v3", backfilled.completionId)
+        assertEquals("completed:comp_v3", backfilled.idempotencyKey)
+        assertEquals(5.0, backfilled.measurementValue ?: 0.0, 0.001)
+
+        // Verify progress logs & point transactions survived intact
+        assertEquals(1, migratedDb.taskDao().getProgressLogsForOccurrence("occ_v3").size)
+        assertEquals(100L, migratedDb.ledgerDao().getTotalPoints("local"))
+
+        // Verify task_completion_events immutability triggers enforced post-migration
+        var eventUpdateRejected = false
+        try {
+            writableDb.execSQL("UPDATE task_completion_events SET eventType = 'UNDONE' WHERE occurrenceId = 'occ_v3'")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            eventUpdateRejected = true
+        }
+        assertTrue("Expected SQLite trigger to reject UPDATE on task_completion_events", eventUpdateRejected)
+
+        var eventDeleteRejected = false
+        try {
+            writableDb.execSQL("DELETE FROM task_completion_events WHERE occurrenceId = 'occ_v3'")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            eventDeleteRejected = true
+        }
+        assertTrue("Expected SQLite trigger to reject DELETE on task_completion_events", eventDeleteRejected)
 
         migratedDb.close()
         File(dbFile.path).delete()
@@ -361,5 +535,23 @@ class TaskOsDatabaseMigrationTest {
 
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
         db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2e28c91352ba0e844f5972497d175e64')")
+    }
+
+    private fun createV3ProgressLogsTable(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `task_progress_logs` (
+                `id` TEXT NOT NULL,
+                `occurrenceId` TEXT NOT NULL,
+                `measurementValue` REAL NOT NULL,
+                `loggedAt` INTEGER NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`occurrenceId`) REFERENCES `task_occurrences`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_task_progress_logs_occurrenceId` ON `task_progress_logs` (`occurrenceId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_task_progress_logs_loggedAt` ON `task_progress_logs` (`loggedAt`)")
     }
 }
