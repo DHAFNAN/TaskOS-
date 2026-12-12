@@ -111,12 +111,15 @@ class Milestone3RecurrenceUiTest {
         composeRule.onNodeWithTag("bottom_nav_tasks").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tasks_create_fab").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("screen_task_editor").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("screen_task_editor").assertIsDisplayed()
 
         // Fill title and overnight window
         composeRule.onNodeWithTag("task_title_input").performScrollTo().performTextInput("Evening Review")
-        composeRule.onNodeWithTag("task_start_time_input").performScrollTo().performTextInput("23:00")
-        composeRule.onNodeWithTag("task_end_time_input").performScrollTo().performTextInput("00:30")
+        composeRule.onNodeWithTag("task_start_time_input", useUnmergedTree = true).performScrollTo().performTextInput("23:00")
+        composeRule.onNodeWithTag("task_end_time_input", useUnmergedTree = true).performScrollTo().performTextInput("00:30")
         composeRule.onNodeWithTag("task_overnight_banner").performScrollTo().assertIsDisplayed()
 
         // Select Weekly recurrence
@@ -137,8 +140,8 @@ class Milestone3RecurrenceUiTest {
         // Select Monday and Wednesday with interval = 1 and save
         composeRule.onNodeWithTag("task_weekday_1").performScrollTo().performClick()
         composeRule.onNodeWithTag("task_weekday_3").performScrollTo().performClick()
-        composeRule.onNodeWithTag("task_recurrence_interval_input").performScrollTo().performTextClearance()
-        composeRule.onNodeWithTag("task_recurrence_interval_input").performTextInput("1")
+        composeRule.onNodeWithTag("task_recurrence_interval_input", useUnmergedTree = true).performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("task_recurrence_interval_input", useUnmergedTree = true).performTextInput("1")
         composeRule.waitForIdle()
 
         // Preview updates immediately for Mon & Wed
@@ -219,5 +222,12 @@ class Milestone3RecurrenceUiTest {
         override val updateTaskPriorityUseCase = UpdateTaskPriorityUseCase(taskRepository)
         override val filterAndSortTasksUseCase = FilterAndSortTasksUseCase()
         override val buildDashboardSnapshotUseCase = BuildDashboardSnapshotUseCase(timeProvider)
+
+        override val carryOverEngine = com.example.domain.engines.DefaultCarryOverEngine()
+        override val startTaskOccurrenceUseCase = com.example.domain.usecases.StartTaskOccurrenceUseCase(taskRepository, timeProvider)
+        override val recordTaskProgressUseCase = com.example.domain.usecases.RecordTaskProgressUseCase(taskRepository, timeProvider)
+        override val completeTaskOccurrenceUseCase = com.example.domain.usecases.CompleteTaskOccurrenceUseCase(taskRepository, timeProvider)
+        override val undoTaskCompletionUseCase = com.example.domain.usecases.UndoTaskCompletionUseCase(taskRepository, timeProvider)
+        override val processCarryOverUseCase = com.example.domain.usecases.ProcessCarryOverUseCase(taskRepository, userSettingsRepository, carryOverEngine, timeProvider)
     }
 }

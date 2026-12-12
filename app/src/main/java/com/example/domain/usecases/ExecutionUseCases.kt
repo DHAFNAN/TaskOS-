@@ -23,8 +23,17 @@ class StartTaskOccurrenceUseCase(
         val occurrence = taskRepository.getOccurrenceById(occurrenceId)
             ?: return DomainResult.ValidationError(mapOf("occurrence" to "Occurrence not found."))
 
-        if (occurrence.status == OccurrenceStatus.COMPLETED || occurrence.status == OccurrenceStatus.CANCELLED) {
-            return DomainResult.ValidationError(mapOf("occurrence" to "Cannot start a completed or cancelled occurrence."))
+        if (occurrence.status == OccurrenceStatus.COMPLETED ||
+            occurrence.status == OccurrenceStatus.CANCELLED ||
+            occurrence.status == OccurrenceStatus.CARRIED_OVER ||
+            occurrence.status == OccurrenceStatus.MISSED ||
+            occurrence.status == OccurrenceStatus.SKIPPED
+        ) {
+            return DomainResult.ValidationError(mapOf("occurrence" to "Cannot start an occurrence in ${occurrence.status.name} state."))
+        }
+
+        if (occurrence.status == OccurrenceStatus.PARTIAL) {
+            return DomainResult.Success(occurrence)
         }
 
         val now = timeProvider.currentTimeMillis()
@@ -44,12 +53,21 @@ class RecordTaskProgressUseCase(
     private val timeProvider: TimeProvider,
 ) {
     suspend operator fun invoke(occurrenceId: String, progressValue: Double): DomainResult<TaskOccurrence> {
-        if (progressValue < 0.0 || progressValue.isNaN() || progressValue.isInfinite()) {
-            return DomainResult.ValidationError(mapOf("progress" to "Enter a valid positive number for progress."))
+        if (progressValue <= 0.0 || progressValue.isNaN() || progressValue.isInfinite()) {
+            return DomainResult.ValidationError(mapOf("progress" to "Enter a valid number greater than 0 for progress."))
         }
 
         val occurrence = taskRepository.getOccurrenceById(occurrenceId)
             ?: return DomainResult.ValidationError(mapOf("occurrence" to "Occurrence not found."))
+
+        if (occurrence.status == OccurrenceStatus.COMPLETED ||
+            occurrence.status == OccurrenceStatus.CANCELLED ||
+            occurrence.status == OccurrenceStatus.CARRIED_OVER ||
+            occurrence.status == OccurrenceStatus.MISSED ||
+            occurrence.status == OccurrenceStatus.SKIPPED
+        ) {
+            return DomainResult.ValidationError(mapOf("occurrence" to "Cannot log progress for an occurrence in ${occurrence.status.name} state."))
+        }
 
         if (occurrence.measurementTypeSnapshot != MeasurementType.QUANTITY) {
             return DomainResult.ValidationError(mapOf("measurement" to "Task is not quantity-based."))
@@ -57,13 +75,15 @@ class RecordTaskProgressUseCase(
 
         val now = timeProvider.currentTimeMillis()
         val target = occurrence.measurementTargetSnapshot ?: 0.0
-        val isComplete = progressValue >= target && target > 0.0
-        val isPartial = progressValue > 0.0 && progressValue < target
+        val currentProgress = occurrence.measurementValue ?: 0.0
+        val newTotalProgress = currentProgress + progressValue
+        val isComplete = newTotalProgress >= target && target > 0.0
+        val isPartial = newTotalProgress > 0.0 && (target <= 0.0 || newTotalProgress < target)
 
         val newStatus = when {
             isComplete -> OccurrenceStatus.COMPLETED
             isPartial -> OccurrenceStatus.PARTIAL
-            else -> occurrence.status.takeIf { it == OccurrenceStatus.IN_PROGRESS } ?: OccurrenceStatus.IN_PROGRESS
+            else -> OccurrenceStatus.IN_PROGRESS
         }
 
         val progressLog = TaskProgressLog(
@@ -74,8 +94,10 @@ class RecordTaskProgressUseCase(
             createdAt = now,
         )
 
+        val startedAt = occurrence.actualStartedAt ?: now
         val updatedOccurrence = occurrence.copy(
-            measurementValue = progressValue,
+            measurementValue = newTotalProgress,
+            actualStartedAt = startedAt,
             status = newStatus,
             completedAt = if (isComplete && occurrence.completedAt == null) now else occurrence.completedAt,
             updatedAt = now,
@@ -86,9 +108,9 @@ class RecordTaskProgressUseCase(
                 id = UUID.randomUUID().toString(),
                 occurrenceId = occurrenceId,
                 completionStatus = CompletionStatus.COMPLETED_SAME_DAY,
-                actualStartedAt = occurrence.actualStartedAt ?: now,
+                actualStartedAt = startedAt,
                 completedAt = now,
-                measurementValue = progressValue,
+                measurementValue = newTotalProgress,
                 completionSource = CompletionSource.USER_MANUAL,
                 createdAt = now,
             )
@@ -111,11 +133,25 @@ class CompleteTaskOccurrenceUseCase(
     private val timeProvider: TimeProvider,
 ) {
     suspend operator fun invoke(occurrenceId: String, finalMeasurementValue: Double? = null): DomainResult<TaskOccurrence> {
+        if (finalMeasurementValue != null &&
+            (finalMeasurementValue < 0.0 || finalMeasurementValue.isNaN() || finalMeasurementValue.isInfinite())
+        ) {
+            return DomainResult.ValidationError(mapOf("completion" to "Final measurement value must be 0 or greater."))
+        }
+
         val occurrence = taskRepository.getOccurrenceById(occurrenceId)
             ?: return DomainResult.ValidationError(mapOf("occurrence" to "Occurrence not found."))
 
         if (occurrence.status == OccurrenceStatus.COMPLETED) {
             return DomainResult.Success(occurrence)
+        }
+
+        if (occurrence.status == OccurrenceStatus.CANCELLED ||
+            occurrence.status == OccurrenceStatus.CARRIED_OVER ||
+            occurrence.status == OccurrenceStatus.MISSED ||
+            occurrence.status == OccurrenceStatus.SKIPPED
+        ) {
+            return DomainResult.ValidationError(mapOf("occurrence" to "Cannot complete an occurrence in ${occurrence.status.name} state."))
         }
 
         val now = timeProvider.currentTimeMillis()
@@ -128,9 +164,20 @@ class CompleteTaskOccurrenceUseCase(
             }
         }
 
-        val measuredVal = finalMeasurementValue ?: occurrence.measurementValue ?: target
+        val measuredVal = if (occurrence.measurementTypeSnapshot == MeasurementType.QUANTITY) {
+            finalMeasurementValue ?: occurrence.measurementValue ?: 0.0
+        } else {
+            finalMeasurementValue ?: occurrence.measurementValue
+        }
+        val isProportionalPartial = occurrence.measurementTypeSnapshot == MeasurementType.QUANTITY &&
+            occurrence.completionPolicySnapshot == CompletionPolicy.PROPORTIONAL &&
+            target != null &&
+            (measuredVal ?: 0.0) < target
+
+        val startedAt = occurrence.actualStartedAt ?: now
         val updatedOccurrence = occurrence.copy(
             status = OccurrenceStatus.COMPLETED,
+            actualStartedAt = startedAt,
             measurementValue = if (occurrence.measurementTypeSnapshot == MeasurementType.QUANTITY) measuredVal else occurrence.measurementValue,
             completedAt = now,
             updatedAt = now,
@@ -140,8 +187,8 @@ class CompleteTaskOccurrenceUseCase(
         val completion = existingCompletion ?: TaskCompletion(
             id = UUID.randomUUID().toString(),
             occurrenceId = occurrenceId,
-            completionStatus = CompletionStatus.COMPLETED_SAME_DAY,
-            actualStartedAt = occurrence.actualStartedAt ?: now,
+            completionStatus = if (isProportionalPartial) CompletionStatus.PARTIAL else CompletionStatus.COMPLETED_SAME_DAY,
+            actualStartedAt = startedAt,
             completedAt = now,
             measurementValue = measuredVal,
             completionSource = CompletionSource.USER_MANUAL,
@@ -172,7 +219,11 @@ class UndoTaskCompletionUseCase(
 
         val now = timeProvider.currentTimeMillis()
         val hasProgress = (occurrence.measurementValue ?: 0.0) > 0.0
-        val resetStatus = if (hasProgress) OccurrenceStatus.PARTIAL else (if (occurrence.actualStartedAt != null) OccurrenceStatus.IN_PROGRESS else OccurrenceStatus.PENDING)
+        val resetStatus = when {
+            hasProgress -> OccurrenceStatus.PARTIAL
+            occurrence.actualStartedAt != null -> OccurrenceStatus.IN_PROGRESS
+            else -> OccurrenceStatus.PENDING
+        }
 
         val updatedOccurrence = occurrence.copy(
             status = resetStatus,

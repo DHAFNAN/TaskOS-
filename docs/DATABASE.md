@@ -3,10 +3,10 @@
 ## 1. Engine & Configuration
 
 - **Storage Engine**: Room (`2.7.0`) + SQLite (`taskos.db`), processed via KSP (`room.schemaLocation` exported to `app/schemas/`).
-- **Schema Version**: `2` (`DatabaseContract.CURRENT_SCHEMA_VERSION`, upgraded non-destructively from `INITIAL_SCHEMA_VERSION = 1`).
+- **Schema Version**: `3` (`DatabaseContract.CURRENT_SCHEMA_VERSION`, upgraded non-destructively from `INITIAL_SCHEMA_VERSION = 1` via v2 and v3).
 - **Offline-First**: All entities, ledger transactions, streaks, ranks, settings, and backup metadata reside locally on-device with zero remote database dependencies.
 
-## 2. Schema Summary (13 Tables)
+## 2. Schema Summary (14 Tables)
 
 | Table | Purpose | Key Constraints & Indexes |
 | :--- | :--- | :--- |
@@ -17,6 +17,7 @@
 | `task_templates` | Reusable task definitions, recurrence, carry-over, scoring & reminder overrides (`customReminderPreferences` added in v2) | PK `id`; FKs `categoryId` (`RESTRICT`), `sectionId` (`SET_NULL`), `measurementUnitId` (`SET_NULL`) |
 | `task_occurrences` | Individual scheduled/carried-over instances | PK `id`; FKs `taskTemplateId` (`RESTRICT`), `categoryId` (`RESTRICT`), `originalOccurrenceId` (`SET_NULL`); **unique** `(taskTemplateId, scheduledDate, occurrenceSlotKey)` |
 | `task_completions` | Authoritative completion record per occurrence | PK `id`; FK `occurrenceId` (`RESTRICT`); **unique** `occurrenceId` |
+| `task_progress_logs` | Granular timestamped quantity progress entries (added in v3) | PK `id`; FK `occurrenceId` (`RESTRICT`); indexes on `occurrenceId`, `loggedAt` |
 | `point_transactions` | Immutable append-only points ledger | PK `id`; FK `occurrenceId` (`RESTRICT`); **unique** `idempotencyKey` |
 | `user_settings` | Theme, timezone, carry-over, reminder & backup preferences | PK `id` (singleton `"default"`) |
 | `streak_records` | Task, category, and global streak state | PK `id`; **unique** `(scopeType, scopeId)` |
@@ -26,15 +27,19 @@
 
 ## 3. Data Integrity & Deletion Rules
 
-- **No Destructive Cascades on History**: `task_occurrences`, `task_completions`, and `point_transactions` all use `ForeignKey.RESTRICT`. Deleting or archiving a template or category never silently erases completion history or earned/deducted points.
+- **No Destructive Cascades on History**: `task_occurrences`, `task_completions`, `task_progress_logs`, and `point_transactions` all use `ForeignKey.RESTRICT`. Deleting or archiving a template or category never silently erases completion history, progress logs, or earned/deducted points.
 - **Soft Deletion / Archival**: Categories, sections, and task templates support `archivedAt` timestamps and `isActive` flags instead of physical row deletion.
 - **Template-to-Occurrence Snapshotting**: `task_occurrences` captures `templateTitleSnapshot`, `measurementTypeSnapshot`, `measurementTargetSnapshot`, `measurementUnitSnapshot`, and `completionPolicySnapshot` at generation time so editing a template never mutates historical records.
 - **Duplicate Occurrence Prevention**: `occurrenceSlotKey` equals `"PRIMARY"` for regular scheduled occurrences and `"CARRYOVER_<originalOccurrenceId>"` for carried-over occurrences. Combined with the unique index on `(taskTemplateId, scheduledDate, occurrenceSlotKey)`, deterministic UUID generation (`RecurrenceEngine.deterministicOccurrenceId`), and `TaskDao.insertOccurrencesIgnore` (`OnConflictStrategy.IGNORE`), SQLite prevents duplicate primary occurrences and duplicate carry-over occurrences while still allowing a carried-over item and today's primary item on the same date.
 - **Immutable Points Ledger (Application + SQLite Trigger Enforcement)**:
   - *DAO Layer*: `LedgerDao` exposes only `insertTransaction` (`OnConflictStrategy.ABORT`) and read queries—no `@Update` or `@Delete`.
   - *Database Layer*: `TaskOsDatabase.immutabilityCallback()` installs `BEFORE UPDATE` (`prevent_point_transactions_update`) and `BEFORE DELETE` (`prevent_point_transactions_delete`) SQLite triggers on `point_transactions` during both `onCreate` and `onOpen`, executing `RAISE(ABORT, ...)` so even direct SQL `UPDATE` or `DELETE` statements are rejected at the SQLite engine level while `INSERT` and `idempotencyKey` uniqueness remain active.
-  - *Verification*: Verified by `TaskOsDatabaseTest` (`direct SQL UPDATE and DELETE on point_transactions are rejected by SQLite triggers while INSERT remains supported`, `persistent database attaches immutability triggers on open without breaking atomic transactions`, and `transaction rollback restores occurrence and completion if ledger insert fails`).
-- **Atomic Completion Transactions**: `LocalTaskRepository.recordCompletionAndLedgerAtomic` uses Room's `withTransaction` so occurrence state updates, completion inserts, and point ledger inserts either all commit or all roll back together.
+  - *Verification*: Verified by `TaskOsDatabaseTest` (`direct SQL UPDATE and DELETE on point_transactions are rejected by SQLite triggers while INSERT remains supported`, `persistent database attaches immutability triggers on open without breaking atomic transactions`, and `transaction rollback restores occurrence and completion if ledger insert fails`) and `TaskOsDatabaseMigrationTest`.
+- **Atomic Execution & Completion Transactions**:
+  - `LocalTaskRepository.recordCompletionAndLedgerAtomic` uses Room's `withTransaction` so occurrence state updates, completion inserts, and point ledger inserts either all commit or all roll back together.
+  - `LocalTaskRepository.recordProgressAndExecutionAtomic` atomically updates `task_occurrences`, inserts the `task_progress_logs` entry, and (when target is reached) inserts `task_completions`.
+  - `LocalTaskRepository.undoCompletionAtomic` atomically reverts `task_occurrences` status and removes the 1:1 `task_completions` row (required by `UNIQUE(occurrenceId)`) while preserving `task_progress_logs` and never mutating `point_transactions`.
+  - `LocalTaskRepository.applyCarryOverPlan` atomically updates source occurrences to `CARRIED_OVER` and inserts carried-over `task_occurrences` using `OnConflictStrategy.IGNORE`.
 - **Transactional Template & Occurrence Reconciliation**: `LocalCategoryRepository.reorderSections`, `LocalTaskRepository.createTemplateWithOccurrences`, `updateTemplateAndReconcileOccurrences`, `archiveTemplateAndReconcileOccurrences`, and `restoreTemplateAndReconcileOccurrences` all run atomically inside `database.withTransaction`, transitioning obsolete future `PENDING` occurrences to `OccurrenceStatus.CANCELLED` while leaving historical/started/completed rows untouched.
 
 ## 4. Non-Destructive Migration Strategy
@@ -42,6 +47,7 @@
 - `TaskOsDatabase.buildPersistent` attaches `TaskOsDatabaseMigrations.ALL_MIGRATIONS` and **never** calls `fallbackToDestructiveMigration()`.
 - **Applied Migrations**:
   - `MIGRATION_1_2` (Milestone 2): `ALTER TABLE task_templates ADD COLUMN customReminderPreferences TEXT DEFAULT NULL`. Preserves all v1 categories, sections, templates, occurrences, completions, and ledger transactions. Verified in `TaskOsDatabaseMigrationTest`.
+  - `MIGRATION_2_3` (Milestone 4): Creates `task_progress_logs` (`id`, `occurrenceId`, `measurementValue`, `loggedAt`, `createdAt`, `FK -> task_occurrences(id) RESTRICT`, indexes on `occurrenceId` and `loggedAt`). Preserves all v2 categories, templates, occurrences, completions, and ledger triggers. Verified in `TaskOsDatabaseMigrationTest`.
 - Every future schema bump must:
   1. Increment `DatabaseContract.CURRENT_SCHEMA_VERSION`.
   2. Export the new JSON schema via KSP into `app/schemas/`.

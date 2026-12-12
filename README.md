@@ -53,7 +53,8 @@ docs/
 - **M1 — Local Database & Core Data Models**: Complete (schema v1 + immutable ledger triggers)
 - **M2 — Task & Category Management**: Complete (schema v2, categories, optional sections, task CRUD, archive/restore, dashboard Room integration)
 - **M3 — Recurrence & Scheduling Engine**: Complete (deterministic `java.time` `RecurrenceEngine`, DST/timezone & overnight windows, 30-day rolling horizon, duplicate prevention, safe future reconciliation, TaskEditor recurrence UI & live preview)
-- **M4–M8**: Planned incrementally (see `docs/MILESTONES.md`).
+- **M4 — Completion, Measurement & Carry-Over Engine**: Complete (schema v3 + `task_progress_logs`, Yes/No & quantitative execution, Strict/Proportional policies, safe undo, `DefaultCarryOverEngine` with global & per-task overrides)
+- **M5–M8**: Planned incrementally (see `docs/MILESTONES.md`).
 
 ## Build & Verification
 

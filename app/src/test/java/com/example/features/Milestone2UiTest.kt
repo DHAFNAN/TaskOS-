@@ -197,5 +197,12 @@ class Milestone2UiTest {
         override val updateTaskPriorityUseCase = UpdateTaskPriorityUseCase(taskRepository)
         override val filterAndSortTasksUseCase = FilterAndSortTasksUseCase()
         override val buildDashboardSnapshotUseCase = BuildDashboardSnapshotUseCase(timeProvider)
+
+        override val carryOverEngine = com.example.domain.engines.DefaultCarryOverEngine()
+        override val startTaskOccurrenceUseCase = com.example.domain.usecases.StartTaskOccurrenceUseCase(taskRepository, timeProvider)
+        override val recordTaskProgressUseCase = com.example.domain.usecases.RecordTaskProgressUseCase(taskRepository, timeProvider)
+        override val completeTaskOccurrenceUseCase = com.example.domain.usecases.CompleteTaskOccurrenceUseCase(taskRepository, timeProvider)
+        override val undoTaskCompletionUseCase = com.example.domain.usecases.UndoTaskCompletionUseCase(taskRepository, timeProvider)
+        override val processCarryOverUseCase = com.example.domain.usecases.ProcessCarryOverUseCase(taskRepository, userSettingsRepository, carryOverEngine, timeProvider)
     }
 }

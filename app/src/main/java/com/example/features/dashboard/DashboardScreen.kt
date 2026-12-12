@@ -439,7 +439,11 @@ private fun DashboardOccurrenceCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = occurrence.templateTitleSnapshot,
+                    text = if (occurrence.isCarryOver) {
+                        "${occurrence.templateTitleSnapshot} · Carried Over"
+                    } else {
+                        occurrence.templateTitleSnapshot
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -464,7 +468,18 @@ private fun DashboardOccurrenceCard(
                         } else {
                             occurrence.measurementTargetSnapshot.toString()
                         }
-                        append(" · Target $target ${occurrence.measurementUnitSnapshot.orEmpty()}".trimEnd())
+                        val unit = occurrence.measurementUnitSnapshot.orEmpty()
+                        val progress = occurrence.measurementValue
+                        if (progress != null && progress > 0.0) {
+                            val progressStr = if (progress % 1.0 == 0.0) {
+                                progress.toLong().toString()
+                            } else {
+                                progress.toString()
+                            }
+                            append(" · $progressStr/$target $unit".trimEnd())
+                        } else {
+                            append(" · Target $target $unit".trimEnd())
+                        }
                     }
                 }
                 Text(

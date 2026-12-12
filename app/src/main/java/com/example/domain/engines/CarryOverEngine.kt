@@ -42,9 +42,8 @@ class DefaultCarryOverEngine : CarryOverEngine {
 
         val expirationHours = template.carryOverExpirationHours
             ?.takeIf { it > 0 }
-            ?: userSettings.globalCarryOverExpirationHours
+            ?: userSettings.globalCarryOverExpirationHours.coerceAtLeast(1)
 
-        val existingPrimaryDates = existingOccurrences.map { it.scheduledDate }.toSet()
         val existingOriginalIds = existingOccurrences.mapNotNull { it.originalOccurrenceId }.toSet()
 
         val updatedSources = mutableListOf<TaskOccurrence>()
@@ -52,23 +51,38 @@ class DefaultCarryOverEngine : CarryOverEngine {
 
         for (occ in existingOccurrences) {
             if (occ.isCarryOver) continue
-            if (occ.status != OccurrenceStatus.PENDING && occ.status != OccurrenceStatus.IN_PROGRESS) {
+            if (occ.status != OccurrenceStatus.PENDING &&
+                occ.status != OccurrenceStatus.IN_PROGRESS &&
+                occ.status != OccurrenceStatus.PARTIAL
+            ) {
                 continue
             }
             val occDate = ScheduleDateHelper.parseIsoDate(occ.scheduledDate) ?: continue
             if (!occDate.isBefore(todayInTaskZone)) continue
 
-            val expiryDeadline = occ.scheduledEndAt ?: (occ.createdAt + expirationHours * 3600_000L)
+            // Do not carry over an overnight occurrence whose scheduled window has not ended yet.
+            if (occ.scheduledEndAt != null && nowMillis < occ.scheduledEndAt) {
+                continue
+            }
+
+            val expiryDeadline = occ.carryOverExpiresAt ?: run {
+                val occZone = ScheduleDateHelper.safeZoneId(occ.timezoneId)
+                val anchorEndMillis = occ.scheduledEndAt
+                    ?: ScheduleDateHelper.resolveZonedDateTime(
+                        date = occDate.plusDays(1),
+                        time = java.time.LocalTime.MIDNIGHT,
+                        zoneId = occZone,
+                    ).toInstant().toEpochMilli()
+                anchorEndMillis + expirationHours * 3_600_000L
+            }
             if (nowMillis > expiryDeadline) {
                 continue
             }
 
             if (occ.id in existingOriginalIds) continue
 
-            val nextDate = occDate.plusDays(1)
+            val nextDate = todayInTaskZone
             val nextDateIso = nextDate.toString()
-
-            if (nextDateIso in existingPrimaryDates) continue
 
             val carryOverId = RecurrenceEngine.deterministicOccurrenceId(
                 taskTemplateId = template.id,
@@ -83,6 +97,12 @@ class DefaultCarryOverEngine : CarryOverEngine {
                 timezoneId = template.timezoneId,
             )
 
+            val carriedStatus = if ((occ.measurementValue ?: 0.0) > 0.0) {
+                OccurrenceStatus.PARTIAL
+            } else {
+                OccurrenceStatus.PENDING
+            }
+
             val carriedOccurrence = TaskOccurrence(
                 id = carryOverId,
                 taskTemplateId = template.id,
@@ -96,9 +116,11 @@ class DefaultCarryOverEngine : CarryOverEngine {
                 scheduledStartAt = startAt,
                 scheduledEndAt = endAt,
                 timezoneId = template.timezoneId,
-                status = OccurrenceStatus.PENDING,
+                status = carriedStatus,
+                actualStartedAt = occ.actualStartedAt,
                 isCarryOver = true,
                 originalOccurrenceId = occ.id,
+                carryOverExpiresAt = expiryDeadline,
                 measurementValue = occ.measurementValue,
                 createdAt = nowMillis,
                 updatedAt = nowMillis,

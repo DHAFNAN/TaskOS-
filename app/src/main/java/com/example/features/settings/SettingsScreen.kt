@@ -4,27 +4,37 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.navigation.TaskOsDestination
 import com.example.core.theme.TaskOsSectionHeader
 import com.example.core.theme.TaskOsSpacing
@@ -36,8 +46,11 @@ fun SettingsScreen(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     onNavigate: (TaskOsDestination) -> Unit,
+    settingsViewModel: SettingsViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -120,6 +133,96 @@ fun SettingsScreen(
             }
 
             TaskOsSectionHeader(
+                title = "Task Carry-Over",
+                subtitle = "Default behavior when tasks inherit global carry-over settings",
+            )
+
+            TaskOsSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.sm),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Autorenew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column {
+                            Text(
+                                text = "Enable Global Carry-Over",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Carry unfinished occurrences forward to the current day",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = settingsState.globalCarryOverEnabled,
+                        onCheckedChange = settingsViewModel::setGlobalCarryOverEnabled,
+                        modifier = Modifier.testTag("settings_carry_over_switch"),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(TaskOsSpacing.sm))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                ) {
+                    OutlinedTextField(
+                        value = settingsState.expirationHoursInput,
+                        onValueChange = settingsViewModel::onExpirationHoursInputChange,
+                        label = { Text("Default Expiration (hours)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = settingsState.expirationHoursError != null,
+                        supportingText = settingsState.expirationHoursError?.let { err ->
+                            {
+                                Text(
+                                    text = err,
+                                    modifier = Modifier.testTag("settings_carry_over_hours_error"),
+                                )
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_carry_over_hours_input"),
+                    )
+                    Button(
+                        onClick = settingsViewModel::saveExpirationHours,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_carry_over_save_button"),
+                    ) {
+                        Text("Save")
+                    }
+                }
+
+                settingsState.statusMessage?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("settings_carry_over_status"),
+                    )
+                }
+            }
+
+            TaskOsSectionHeader(
                 title = "Data & Architecture",
                 subtitle = "Quick access to planned system settings modules",
             )
@@ -162,12 +265,12 @@ fun SettingsScreen(
 
             TaskOsSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "TaskOS · Milestone 3",
+                    text = "TaskOS · Milestone 4",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Offline-first Kotlin + Jetpack Compose with Room SQLite storage, immutable point ledger, Task & Category Management, and deterministic Recurrence Engine.",
+                    text = "Offline-first Kotlin + Jetpack Compose with Room SQLite storage (v3), immutable point ledger, Task & Category Management, Recurrence Engine, and Completion, Measurement & Carry-Over Engine.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),

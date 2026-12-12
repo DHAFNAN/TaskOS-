@@ -40,6 +40,13 @@ import com.example.domain.usecases.RestoreTaskUseCase
 import com.example.domain.usecases.SaveCategoryUseCase
 import com.example.domain.usecases.SaveSectionUseCase
 import com.example.domain.usecases.SaveTaskUseCase
+import com.example.domain.engines.CarryOverEngine
+import com.example.domain.engines.DefaultCarryOverEngine
+import com.example.domain.usecases.CompleteTaskOccurrenceUseCase
+import com.example.domain.usecases.ProcessCarryOverUseCase
+import com.example.domain.usecases.RecordTaskProgressUseCase
+import com.example.domain.usecases.StartTaskOccurrenceUseCase
+import com.example.domain.usecases.UndoTaskCompletionUseCase
 import com.example.domain.usecases.UpdateTaskPriorityUseCase
 
 interface AppContainer {
@@ -80,6 +87,14 @@ interface AppContainer {
     val updateTaskPriorityUseCase: UpdateTaskPriorityUseCase
     val filterAndSortTasksUseCase: FilterAndSortTasksUseCase
     val buildDashboardSnapshotUseCase: BuildDashboardSnapshotUseCase
+
+    // Milestone 4 Engines & Use Cases
+    val carryOverEngine: CarryOverEngine
+    val startTaskOccurrenceUseCase: StartTaskOccurrenceUseCase
+    val recordTaskProgressUseCase: RecordTaskProgressUseCase
+    val completeTaskOccurrenceUseCase: CompleteTaskOccurrenceUseCase
+    val undoTaskCompletionUseCase: UndoTaskCompletionUseCase
+    val processCarryOverUseCase: ProcessCarryOverUseCase
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -185,5 +200,29 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val buildDashboardSnapshotUseCase: BuildDashboardSnapshotUseCase by lazy {
         BuildDashboardSnapshotUseCase(timeProvider)
+    }
+
+    override val carryOverEngine: CarryOverEngine by lazy {
+        DefaultCarryOverEngine()
+    }
+
+    override val startTaskOccurrenceUseCase: StartTaskOccurrenceUseCase by lazy {
+        StartTaskOccurrenceUseCase(taskRepository, timeProvider)
+    }
+
+    override val recordTaskProgressUseCase: RecordTaskProgressUseCase by lazy {
+        RecordTaskProgressUseCase(taskRepository, timeProvider)
+    }
+
+    override val completeTaskOccurrenceUseCase: CompleteTaskOccurrenceUseCase by lazy {
+        CompleteTaskOccurrenceUseCase(taskRepository, timeProvider)
+    }
+
+    override val undoTaskCompletionUseCase: UndoTaskCompletionUseCase by lazy {
+        UndoTaskCompletionUseCase(taskRepository, timeProvider)
+    }
+
+    override val processCarryOverUseCase: ProcessCarryOverUseCase by lazy {
+        ProcessCarryOverUseCase(taskRepository, userSettingsRepository, carryOverEngine, timeProvider)
     }
 }

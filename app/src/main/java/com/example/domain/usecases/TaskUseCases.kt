@@ -534,12 +534,13 @@ class BuildDashboardSnapshotUseCase(
             it.scheduledDate == today && it.status != OccurrenceStatus.CANCELLED
         }
         val completedToday = todayOccurrences.filter {
-            it.status == OccurrenceStatus.COMPLETED || it.status == OccurrenceStatus.PARTIAL
+            it.status == OccurrenceStatus.COMPLETED
         }
 
         val overdue = occurrences.filter { occ ->
             val isUnfinished = occ.status == OccurrenceStatus.PENDING ||
-                occ.status == OccurrenceStatus.IN_PROGRESS
+                occ.status == OccurrenceStatus.IN_PROGRESS ||
+                occ.status == OccurrenceStatus.PARTIAL
             if (!isUnfinished) {
                 false
             } else {
@@ -551,7 +552,9 @@ class BuildDashboardSnapshotUseCase(
         val overdueIds = overdue.map { it.id }.toSet()
 
         val pendingToday = todayOccurrences.filter { occ ->
-            (occ.status == OccurrenceStatus.PENDING || occ.status == OccurrenceStatus.IN_PROGRESS) &&
+            (occ.status == OccurrenceStatus.PENDING ||
+                occ.status == OccurrenceStatus.IN_PROGRESS ||
+                occ.status == OccurrenceStatus.PARTIAL) &&
                 occ.id !in overdueIds
         }
 

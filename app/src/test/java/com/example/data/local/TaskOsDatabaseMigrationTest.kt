@@ -48,6 +48,7 @@ class TaskOsDatabaseMigrationTest {
             "task_templates",
             "task_occurrences",
             "task_completions",
+            "task_progress_logs",
             "point_transactions",
             "user_settings",
             "streak_records",
@@ -162,6 +163,72 @@ class TaskOsDatabaseMigrationTest {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         createV1Schema(db)
                         db.execSQL("ALTER TABLE task_templates ADD COLUMN customReminderPreferences TEXT DEFAULT NULL")
+                        db.execSQL(
+                            """
+                            INSERT INTO categories (id, name, description, color, icon, createdAt, updatedAt, archivedAt)
+                            VALUES ('cat_v2', 'Health', 'Daily wellness', 4281027808, 'health', 1000, 1000, NULL)
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO task_templates (
+                                id, categoryId, sectionId, title, description, priority,
+                                measurementType, measurementTarget, measurementUnit, measurementUnitId,
+                                completionPolicy, scheduledStartTime, scheduledEndTime, timezoneId,
+                                recurrenceType, recurrenceConfiguration, carryOverOverride,
+                                carryOverExpirationHours, customScoringConfiguration, isActive,
+                                createdAt, updatedAt, archivedAt, customReminderPreferences
+                            ) VALUES (
+                                'tpl_v2', 'cat_v2', NULL, 'Hydrate', 'Drink 8 glasses', 'MEDIUM',
+                                'QUANTITY', 8.0, 'glass', NULL,
+                                'PROPORTIONAL', '08:00', '20:00', 'UTC',
+                                'DAILY', '{"interval":1,"daysOfWeek":[]}', 'INHERIT_GLOBAL',
+                                24, NULL, 1,
+                                1000, 1000, NULL, '{"remindersEnabled":true,"defaultStartReminderMinutesBefore":15,"defaultDeadlineReminderMinutesBefore":30}'
+                            )
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO task_occurrences (
+                                id, taskTemplateId, categoryId, templateTitleSnapshot,
+                                measurementTypeSnapshot, measurementTargetSnapshot, measurementUnitSnapshot,
+                                completionPolicySnapshot, scheduledDate, scheduledStartAt, scheduledEndAt,
+                                timezoneId, status, actualStartedAt, completedAt, isCarryOver,
+                                originalOccurrenceId, carryOverExpiresAt, measurementValue,
+                                occurrenceSlotKey, createdAt, updatedAt
+                            ) VALUES (
+                                'occ_v2', 'tpl_v2', 'cat_v2', 'Hydrate',
+                                'QUANTITY', 8.0, 'glass',
+                                'PROPORTIONAL', '2026-03-09', 1000, 2000,
+                                'UTC', 'COMPLETED', 1100, 1500, 0,
+                                NULL, NULL, 8.0,
+                                'PRIMARY', 1000, 1500
+                            )
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO task_completions (
+                                id, occurrenceId, completionStatus, actualStartedAt,
+                                completedAt, measurementValue, completionSource, createdAt
+                            ) VALUES (
+                                'comp_v2', 'occ_v2', 'COMPLETED_ON_TIME', 1100,
+                                1500, 8.0, 'USER_MANUAL', 1500
+                            )
+                            """.trimIndent(),
+                        )
+                        db.execSQL(
+                            """
+                            INSERT INTO point_transactions (
+                                id, localProfileId, occurrenceId, transactionType,
+                                points, reason, idempotencyKey, createdAt
+                            ) VALUES (
+                                'pt_v2', 'local', 'occ_v2', 'TASK_COMPLETION',
+                                25, 'Legacy v2 point row', 'idem_v2_1', 1500
+                            )
+                            """.trimIndent(),
+                        )
                     }
                     override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
                 })
@@ -172,6 +239,7 @@ class TaskOsDatabaseMigrationTest {
 
         val migratedDb = Room.databaseBuilder(context, TaskOsDatabase::class.java, dbName)
             .addMigrations(*TaskOsDatabaseMigrations.ALL_MIGRATIONS)
+            .addCallback(TaskOsDatabase.immutabilityCallback())
             .allowMainThreadQueries()
             .build()
 
@@ -185,6 +253,51 @@ class TaskOsDatabaseMigrationTest {
             }
         }
         assertTrue(tables.contains("task_progress_logs"))
+
+        // Verify v2 rows survived intact
+        val survivedTemplate = migratedDb.taskDao().getTemplateById("tpl_v2")
+        assertNotNull(survivedTemplate)
+        assertEquals("Hydrate", survivedTemplate?.title)
+        assertEquals(15, survivedTemplate?.customReminderPreferences?.defaultStartReminderMinutesBefore)
+
+        val survivedOccurrence = migratedDb.taskDao().getOccurrenceById("occ_v2")
+        assertNotNull(survivedOccurrence)
+        assertEquals(8.0, survivedOccurrence?.measurementValue ?: 0.0, 0.001)
+
+        val survivedCompletion = migratedDb.taskDao().getCompletionForOccurrence("occ_v2")
+        assertNotNull(survivedCompletion)
+        assertEquals(25L, migratedDb.ledgerDao().getTotalPoints("local"))
+
+        // Verify task_progress_logs accepts inserts and queries after migration
+        migratedDb.taskDao().insertProgressLog(
+            com.example.data.local.entity.TaskProgressLogEntity(
+                id = "log_after_v3",
+                occurrenceId = "occ_v2",
+                measurementValue = 3.5,
+                loggedAt = 2000L,
+                createdAt = 2000L,
+            ),
+        )
+        val logs = migratedDb.taskDao().getProgressLogsForOccurrence("occ_v2")
+        assertEquals(1, logs.size)
+        assertEquals(3.5, logs.single().measurementValue, 0.001)
+
+        // Verify point_transactions immutability triggers remain enforced post-migration
+        var updateRejected = false
+        try {
+            writableDb.execSQL("UPDATE point_transactions SET points = 999 WHERE id = 'pt_v2'")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            updateRejected = true
+        }
+        assertTrue("Expected SQLite trigger to reject UPDATE after MIGRATION_2_3", updateRejected)
+
+        var deleteRejected = false
+        try {
+            writableDb.execSQL("DELETE FROM point_transactions WHERE id = 'pt_v2'")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            deleteRejected = true
+        }
+        assertTrue("Expected SQLite trigger to reject DELETE after MIGRATION_2_3", deleteRejected)
 
         migratedDb.close()
         File(dbFile.path).delete()

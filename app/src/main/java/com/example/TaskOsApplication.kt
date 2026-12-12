@@ -20,6 +20,7 @@ class TaskOsApplication : Application() {
             runCatching {
                 container.taskRepository.ensureBuiltInMeasurementUnits()
                 container.generateMissingOccurrencesUseCase()
+                container.processCarryOverUseCase()
             }
         }
     }

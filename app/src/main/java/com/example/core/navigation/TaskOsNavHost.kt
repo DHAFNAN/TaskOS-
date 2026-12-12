@@ -55,6 +55,7 @@ import com.example.features.dashboard.DashboardScreen
 import com.example.features.dashboard.DashboardViewModel
 import com.example.features.rankings.RankingsScreen
 import com.example.features.settings.SettingsScreen
+import com.example.features.settings.SettingsViewModel
 import com.example.features.streaks.StreaksScreen
 import com.example.features.tasks.TaskDetailScreen
 import com.example.features.tasks.TaskDetailViewModel
@@ -373,6 +374,10 @@ fun TaskOsNavHost(
                     updateTaskPriorityUseCase = appContainer.updateTaskPriorityUseCase,
                     archiveTaskUseCase = appContainer.archiveTaskUseCase,
                     restoreTaskUseCase = appContainer.restoreTaskUseCase,
+                    startTaskOccurrenceUseCase = appContainer.startTaskOccurrenceUseCase,
+                    recordTaskProgressUseCase = appContainer.recordTaskProgressUseCase,
+                    completeTaskOccurrenceUseCase = appContainer.completeTaskOccurrenceUseCase,
+                    undoTaskCompletionUseCase = appContainer.undoTaskCompletionUseCase,
                 ),
             )
             TaskDetailScreen(
@@ -445,10 +450,17 @@ fun TaskOsNavHost(
             BackupScreen()
         }
         composable(TaskOsDestination.Settings.route) {
+            val settingsViewModel: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.provideFactory(
+                    userSettingsRepository = appContainer.userSettingsRepository,
+                    timeProvider = appContainer.timeProvider,
+                ),
+            )
             SettingsScreen(
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
                 onNavigate = onNavigate,
+                settingsViewModel = settingsViewModel,
             )
         }
     }

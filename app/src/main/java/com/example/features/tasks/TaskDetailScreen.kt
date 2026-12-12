@@ -22,15 +22,23 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.domain.models.MeasurementType
+import com.example.domain.models.OccurrenceStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +83,8 @@ fun TaskDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmArchive by remember { mutableStateOf(false) }
+    var progressDialogOccurrence by remember { mutableStateOf<com.example.domain.models.TaskOccurrence?>(null) }
+    var progressInput by remember { mutableStateOf("") }
 
     Box(
         modifier = modifier
@@ -361,27 +371,151 @@ fun TaskDetailScreen(
                                 .fillMaxWidth()
                                 .testTag("task_detail_occurrence_${occurrence.id}"),
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
                             ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = occurrence.templateTitleSnapshot,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = "Date: ${occurrence.scheduledDate} · ${occurrence.timezoneId}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = occurrence.templateTitleSnapshot,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            if (occurrence.isCarryOver) {
+                                                Surface(
+                                                    shape = MaterialTheme.shapes.extraSmall,
+                                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                                    modifier = Modifier.testTag("carry_over_badge_${occurrence.id}"),
+                                                ) {
+                                                    Text(
+                                                        text = "Carried Over",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = "Date: ${occurrence.scheduledDate} · ${occurrence.timezoneId}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    OccurrenceStatusBadge(status = occurrence.status)
                                 }
-                                OccurrenceStatusBadge(status = occurrence.status)
+
+                                if (occurrence.measurementTypeSnapshot == MeasurementType.QUANTITY) {
+                                    val current = occurrence.measurementValue ?: 0.0
+                                    val target = occurrence.measurementTargetSnapshot ?: 0.0
+                                    val unit = occurrence.measurementUnitSnapshot.orEmpty()
+                                    val progressFraction = if (target > 0.0) (current / target).toFloat().coerceIn(0f, 1f) else 0f
+                                    val percent = (progressFraction * 100).toInt()
+
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = "Progress: $current / $target $unit ($percent%)",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = completionPolicyLabel(occurrence.completionPolicySnapshot),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { progressFraction },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .testTag("progress_bar_${occurrence.id}"),
+                                        )
+                                    }
+                                }
+
+                                // Execution Actions
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                                    verticalArrangement = Arrangement.spacedBy(TaskOsSpacing.xs),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    if (occurrence.status == OccurrenceStatus.PENDING) {
+                                        Button(
+                                            onClick = { viewModel.startOccurrence(occurrence.id) },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("start_occurrence_${occurrence.id}"),
+                                        ) {
+                                            Text("Start Task")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.completeOccurrence(occurrence.id) },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("complete_occurrence_${occurrence.id}"),
+                                        ) {
+                                            Text("Complete")
+                                        }
+                                    } else if (occurrence.status == OccurrenceStatus.IN_PROGRESS || occurrence.status == OccurrenceStatus.PARTIAL) {
+                                        if (occurrence.measurementTypeSnapshot == MeasurementType.QUANTITY) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    progressDialogOccurrence = occurrence
+                                                    progressInput = ""
+                                                },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("add_progress_${occurrence.id}"),
+                                            ) {
+                                                Text("Log Progress")
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { viewModel.completeOccurrence(occurrence.id) },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("complete_occurrence_${occurrence.id}"),
+                                        ) {
+                                            Text("Complete")
+                                        }
+                                    } else if (occurrence.status == OccurrenceStatus.COMPLETED) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.undoCompletion(occurrence.id) },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("undo_occurrence_${occurrence.id}"),
+                                        ) {
+                                            Text("Undo Completion")
+                                        }
+                                    } else if (occurrence.status == OccurrenceStatus.CARRIED_OVER) {
+                                        Text(
+                                            text = "Carried forward to next scheduled date",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(vertical = 4.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -402,6 +536,67 @@ fun TaskDetailScreen(
             },
             onDismiss = { confirmArchive = false },
             confirmTestTag = "confirm_archive_task_detail_button",
+        )
+    }
+
+    if (uiState.errorMessage != null) {
+        AlertDialog(
+            onDismissRequest = viewModel::clearError,
+            title = { Text("Task Action Notice") },
+            text = {
+                Text(
+                    text = uiState.errorMessage!!,
+                    modifier = Modifier.testTag("task_detail_error_message"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::clearError,
+                    modifier = Modifier.testTag("dismiss_error_button"),
+                ) {
+                    Text("OK")
+                }
+            },
+        )
+    }
+
+    progressDialogOccurrence?.let { targetOcc ->
+        AlertDialog(
+            onDismissRequest = { progressDialogOccurrence = null },
+            title = { Text("Log Progress") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter quantity to add to current progress:")
+                    OutlinedTextField(
+                        value = progressInput,
+                        onValueChange = { progressInput = it },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("progress_input_field"),
+                        label = { Text("Quantity") },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val value = progressInput.toDoubleOrNull() ?: -1.0
+                        viewModel.recordProgress(targetOcc.id, value)
+                        progressDialogOccurrence = null
+                        progressInput = ""
+                    },
+                    modifier = Modifier.testTag("submit_progress_button"),
+                ) {
+                    Text("Add Progress")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { progressDialogOccurrence = null }) {
+                    Text("Cancel")
+                }
+            },
         )
     }
 }

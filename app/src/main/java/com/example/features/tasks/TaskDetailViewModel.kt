@@ -11,8 +11,14 @@ import com.example.domain.models.TaskTemplate
 import com.example.domain.repository.CategoryRepository
 import com.example.domain.repository.TaskRepository
 import com.example.domain.usecases.ArchiveTaskUseCase
+import com.example.domain.usecases.CompleteTaskOccurrenceUseCase
+import com.example.domain.usecases.DomainResult
+import com.example.domain.usecases.RecordTaskProgressUseCase
 import com.example.domain.usecases.RestoreTaskUseCase
+import com.example.domain.usecases.StartTaskOccurrenceUseCase
+import com.example.domain.usecases.UndoTaskCompletionUseCase
 import com.example.domain.usecases.UpdateTaskPriorityUseCase
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -26,6 +32,7 @@ data class TaskDetailUiState(
     val category: Category? = null,
     val section: Section? = null,
     val occurrences: List<TaskOccurrence> = emptyList(),
+    val errorMessage: String? = null,
 )
 
 class TaskDetailViewModel(
@@ -35,7 +42,13 @@ class TaskDetailViewModel(
     private val updateTaskPriorityUseCase: UpdateTaskPriorityUseCase,
     private val archiveTaskUseCase: ArchiveTaskUseCase,
     private val restoreTaskUseCase: RestoreTaskUseCase,
+    private val startTaskOccurrenceUseCase: StartTaskOccurrenceUseCase,
+    private val recordTaskProgressUseCase: RecordTaskProgressUseCase,
+    private val completeTaskOccurrenceUseCase: CompleteTaskOccurrenceUseCase,
+    private val undoTaskCompletionUseCase: UndoTaskCompletionUseCase,
 ) : ViewModel() {
+
+    private val _errorMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<TaskDetailUiState> = combine(
         taskRepository.observeAllTemplates().map { list ->
@@ -44,7 +57,8 @@ class TaskDetailViewModel(
         categoryRepository.observeAllCategories(),
         categoryRepository.observeAllActiveSections(),
         taskRepository.observeOccurrencesForTemplate(templateId),
-    ) { template, categories, sections, occurrences ->
+        _errorMessage,
+    ) { template, categories, sections, occurrences, errorMsg ->
         val category = template?.let { tpl -> categories.firstOrNull { it.id == tpl.categoryId } }
         val section = template?.sectionId?.let { sid -> sections.firstOrNull { it.id == sid } }
         TaskDetailUiState(
@@ -53,6 +67,7 @@ class TaskDetailViewModel(
             category = category,
             section = section,
             occurrences = occurrences,
+            errorMessage = errorMsg,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -72,6 +87,46 @@ class TaskDetailViewModel(
         viewModelScope.launch { restoreTaskUseCase(templateId) }
     }
 
+    fun startOccurrence(occurrenceId: String) {
+        viewModelScope.launch {
+            when (val result = startTaskOccurrenceUseCase(occurrenceId)) {
+                is DomainResult.Success -> _errorMessage.value = null
+                is DomainResult.ValidationError -> _errorMessage.value = result.errors.values.firstOrNull() ?: "Cannot start task."
+            }
+        }
+    }
+
+    fun completeOccurrence(occurrenceId: String, finalValue: Double? = null) {
+        viewModelScope.launch {
+            when (val result = completeTaskOccurrenceUseCase(occurrenceId, finalValue)) {
+                is DomainResult.Success -> _errorMessage.value = null
+                is DomainResult.ValidationError -> _errorMessage.value = result.errors.values.firstOrNull() ?: "Cannot complete task."
+            }
+        }
+    }
+
+    fun recordProgress(occurrenceId: String, progressValue: Double) {
+        viewModelScope.launch {
+            when (val result = recordTaskProgressUseCase(occurrenceId, progressValue)) {
+                is DomainResult.Success -> _errorMessage.value = null
+                is DomainResult.ValidationError -> _errorMessage.value = result.errors.values.firstOrNull() ?: "Invalid progress value."
+            }
+        }
+    }
+
+    fun undoCompletion(occurrenceId: String) {
+        viewModelScope.launch {
+            when (val result = undoTaskCompletionUseCase(occurrenceId)) {
+                is DomainResult.Success -> _errorMessage.value = null
+                is DomainResult.ValidationError -> _errorMessage.value = result.errors.values.firstOrNull() ?: "Cannot undo completion."
+            }
+        }
+    }
+
+    fun clearError() {
+        _errorMessage.value = null
+    }
+
     companion object {
         fun provideFactory(
             templateId: String,
@@ -80,6 +135,10 @@ class TaskDetailViewModel(
             updateTaskPriorityUseCase: UpdateTaskPriorityUseCase,
             archiveTaskUseCase: ArchiveTaskUseCase,
             restoreTaskUseCase: RestoreTaskUseCase,
+            startTaskOccurrenceUseCase: StartTaskOccurrenceUseCase,
+            recordTaskProgressUseCase: RecordTaskProgressUseCase,
+            completeTaskOccurrenceUseCase: CompleteTaskOccurrenceUseCase,
+            undoTaskCompletionUseCase: UndoTaskCompletionUseCase,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -90,6 +149,10 @@ class TaskDetailViewModel(
                     updateTaskPriorityUseCase = updateTaskPriorityUseCase,
                     archiveTaskUseCase = archiveTaskUseCase,
                     restoreTaskUseCase = restoreTaskUseCase,
+                    startTaskOccurrenceUseCase = startTaskOccurrenceUseCase,
+                    recordTaskProgressUseCase = recordTaskProgressUseCase,
+                    completeTaskOccurrenceUseCase = completeTaskOccurrenceUseCase,
+                    undoTaskCompletionUseCase = undoTaskCompletionUseCase,
                 ) as T
             }
         }
